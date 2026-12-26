@@ -9,7 +9,7 @@ source.include_patterns = main.py,icon.png,presplash.png
 source.exclude_dirs = docs,store,bin,.github
 # при каждом обновлении в магазине увеличивайте номер
 version = 11.0
-requirements = python3==3.11.9,hostpython3==3.11.9,pygame
+requirements = python3==3.10.14,hostpython3==3.10.14,pygame
 orientation = landscape
 fullscreen = 1
 icon.filename = %(source.dir)s/icon.png
