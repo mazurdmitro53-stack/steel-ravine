@@ -28,8 +28,7 @@ jobs:
           cp -r "$ANDROID_HOME/cmdline-tools/latest" "$SDK/tools"
           yes | "$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
           "$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" "platform-tools" "build-tools;36.0.0" "platforms;android-36"
-          echo "APP_ANDROID_SDK_PATH=$SDK" >> "$GITHUB_ENV"
-          echo "APP_ANDROID_SKIP_UPDATE=1" >> "$GITHUB_ENV"
+          sed -i "/^android.api/a android.sdk_path = $SDK\nandroid.skip_update = True" buildozer.spec
       - name: Test APK
         run: buildozer android debug
       - uses: actions/upload-artifact@v4
