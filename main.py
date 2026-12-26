@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""СТАЛЬНОЙ ОВРАГ 11.0: танковая аркада для Pydroid 3 (Android).
+"""СТАЛЬНОЙ ОВРАГ 11.1: танковая аркада для Pydroid 3 (Android).
 
 Запуск: установить pygame (Pip -> pygame), открыть этот файл и нажать Play.
 На компьютере: WASD - ехать, мышь - прицел и кнопки, пробел - огонь,
@@ -314,6 +314,28 @@ for _cat, _list in (("premium", PREMIUM), ("collector", COLLECTOR)):
             _c["reload"] *= 0.94
             _c["speed"] *= 1.04
         CLASSES.append(_c)
+# крупный калибр: (урон за выстрел, перезарядка)
+BIG_GUNS = {"T49": (560, 3.6), "XM551": (640, 3.9)}
+# танки с барабаном: (снарядов, пауза между выстрелами, доля урона обычного орудия)
+DRUMS = {
+    "T37": (4, 0.7, 0.62), "M41 Bulldog": (5, 0.7, 0.58),
+    "AMX 13 57": (6, 0.6, 0.55), "AMX 13 57 GF": (6, 0.55, 0.52), "AMX 13 75": (4, 0.9, 0.78),
+    "AMX 13 90": (4, 1.0, 0.82), "AMX 13 105": (3, 1.1, 0.85), "WZ-132-1 GF": (3, 0.9, 0.8),
+    "Lorraine 40 t": (3, 1.2, 0.8), "B-C 25 t": (3, 1.1, 0.82), "P.44 Pantera": (3, 1.3, 0.72),
+    "Standard B": (3, 1.2, 0.75), "Progetto 65": (4, 1.2, 0.65),
+    "AMX 50 100": (5, 1.4, 0.58), "AMX 50 120": (4, 1.6, 0.68), "AMX 50 B": (4, 1.6, 0.72), "AMX M4 54": (4, 1.7, 0.68),
+    "T54E1": (4, 1.6, 0.68), "T57 Heavy": (4, 1.5, 0.64), "Emil 1951": (3, 1.6, 0.74),
+    "AMX 50 Foch": (3, 2.0, 0.74), "Foch 155": (3, 2.3, 0.7), "Minotauro": (4, 1.6, 0.58),
+}
+for _c in CLASSES:
+    if _c["name"] in BIG_GUNS:
+        _c["dmg"], _c["reload"] = BIG_GUNS[_c["name"]]
+    if _c["name"] in DRUMS:
+        _n, _gap, _share = DRUMS[_c["name"]]
+        _c["drum"], _c["gap"] = _n, _gap
+        _c["dmg"] *= _share
+        # весь цикл чуть длиннее, чем у обычного орудия: плата за быструю серию
+        _c["reload"] = _n * _share * _c["reload"] * 1.1 - (_n - 1) * _gap
 BY_ID = {c["id"]: i for i, c in enumerate(CLASSES)}
 BOSS = dict(cat="", id="boss", name="Колосс", nation=0, tier=4, kind="h", role="босс", hp=6500, speed=74, turn=1.2,
             tturn=1.7, dmg=270, reload=4.2, view=900, r=46, armor=(0.6, 0.85, 1.3), burst=2, splash=60,)
@@ -1657,7 +1679,8 @@ class Tank:
         self.w = 0.0
         self.back = False
         self.driving = False
-        self.cool = 1.0
+        self.cool = self.total = 1.0
+        self.drum = self.loaded = self.spec.get("drum", 0)
         self.protect = 0.0  # защита сразу после возрождения
         self.fast, self.quick, self.keen = 1.0, 1.0, 1.0  # прибавки от снаряжения
         self.last_used = False
@@ -1919,6 +1942,13 @@ class Battle:
             return
         slow = 1.0 if t.team == 0 or self.mode in ("capture", "team", "revive", "ffa") else self.diff[2]
         t.cool = t.reload * slow * t.reload_factor()
+        if t.drum:
+            if t.loaded <= 0:
+                t.loaded = t.drum
+            t.loaded -= 1
+            if t.loaded:  # в барабане ещё есть снаряды: короткая пауза
+                t.cool = t.spec["gap"] * slow
+        t.total = t.cool
         kind = 0
         if t.player:
             if not any(self.stock):
@@ -2747,6 +2777,8 @@ class Battle:
         p = self.player
         for t in self.tanks:
             t.cool -= dt
+            if t.drum and t.cool < -t.reload:  # давно не стреляли: барабан дозаряжен
+                t.loaded = t.drum
             t.fired -= dt
             t.protect -= dt
             t.blast_cool -= dt
@@ -3040,7 +3072,7 @@ class Battle:
 
 # ---------------------------------------------------------------- игра и интерфейс
 FIRE_AT, MED_AT = (W - 82, H - 82), (W - 205, H - 62)
-KIT_AT, AMMO_AT = (W - 175, H - 172), (W - 58, H - 205)
+KIT_AT, AMMO_AT = (W - 175, H - 172), (W - 58, H - 230)
 EXTRA_AT = (W - 270, H - 140)
 SKILL_AT = (W - 298, H - 52)
 BUTTONS = [("fire", FIRE_AT, 66), ("med", MED_AT, 46), ("kit", KIT_AT, 44), ("ammo", AMMO_AT, 44), ("extra", EXTRA_AT, 44), ("skill", SKILL_AT, 44)]
@@ -3694,6 +3726,8 @@ FPS %d  расчёты %d  рисование %d  экран %d мс  %s~FPS %d 
 ЯЗЫК~LANGUAGE~МОВА~SPRACHE~LANGUE~IDIOMA~IDIOMA~JĘZYK
 Язык~Language~Мова~Sprache~Langue~Idioma~Idioma~Język
 ЯЗЫК~LANGUAGE~МОВА~SPRACHE~LANGUE~IDIOMA~IDIOMA~JĘZYK
+барабан~autoloader~барабан~Trommel~barillet~cargador~tambor~magazynek
+барабан: %d~autoloader: %d~барабан: %d~Trommel: %d~barillet : %d~cargador: %d~tambor: %d~magazynek: %d
 """
 
 TR = Translator()
@@ -4442,11 +4476,12 @@ class Game:
         equip = self.save["equip"].get(spec["id"], [])
         st = stats_of(spec, mods, equip, self.save["crew"].get(spec["kind"], {}))
         front, side, rear = spec["armor"]
-        volley = spec.get("burst", 1)
+        volley, shells = spec.get("burst", 1), spec.get("drum", 1)
+        cycle = st["reload"] + (shells - 1) * spec.get("gap", 0)
         # название, значение, чем больше тем лучше, формат
         return [("Прочность", int(st["hp"]), True, "%d"), ("Урон", int(st["dmg"]), True, "%d"),
                 ("Перезарядка, с", st["reload"], False, "%.2f"),
-                ("Урон в минуту", int(st["dmg"] * volley * 60 / st["reload"]), True, "%d"),
+                ("Урон в минуту", int(st["dmg"] * volley * shells * 60 / cycle), True, "%d"),
                 ("Защита лба, %", int(round((1.15 - front) * 100)), True, "%d"),
                 ("Защита борта, %", int(round((1.15 - side) * 100)), True, "%d"),
                 ("Скорость, км/ч", st["speed"] * 0.3, True, "%.1f"),
@@ -4482,8 +4517,11 @@ class Game:
             title, note = spec["name"], KINDS[spec["kind"]]
             if spec["kind"] == "t":
                 note += ", башня не вращается"
+        noted = CLASSES[BY_ID[key]] if kind == "tank" else spec
+        if noted.get("drum"):
+            note += ", барабан: %d" % noted["drum"]
         self.text(s, title, 30, (660, 84), (240, 214, 90), "midleft")
-        self.text(s, note, 19, (660, 106), (180, 186, 170), "midleft")
+        self.text(s, note, 19, (660, 106), (180, 186, 170), "midleft", maxw=286)
         for n, (label, value, more_is_better, fmt) in enumerate(current):
             y = 128 + n * 28
             shown = new[n][1] if new else value
@@ -5105,6 +5143,18 @@ class Game:
         else:
             self.text(self.canvas, label, 30 if radius > 55 else 24, pos)
 
+    def drum_icons(self, loaded, size):
+        """снаряды в барабане значками над кнопкой огня"""
+        s = self.canvas
+        left, top = FIRE_AT[0] - (size * 17 - 5) // 2, FIRE_AT[1] - 98
+        pygame.draw.rect(s, (24, 28, 26), (left - 7, top - 5, size * 17 + 9, 38), border_radius=9)
+        for n in range(size):
+            x, full = left + n * 17, n < loaded
+            pygame.draw.polygon(s, (214, 120, 60) if full else (78, 78, 74),
+                                [(x, top + 10), (x + 6, top), (x + 11, top + 10)])
+            pygame.draw.rect(s, (240, 200, 90) if full else (78, 78, 74), (x, top + 10, 12, 18))
+            pygame.draw.rect(s, (130, 100, 50) if full else (58, 58, 56), (x, top + 23, 12, 5))
+
     def touch_ui(self):
         s, b = self.canvas, self.battle
         p = b.player
@@ -5117,8 +5167,10 @@ class Game:
                 pygame.draw.circle(s, (230, 230, 220), (int(sx), int(sy)), 65, 3)
                 s.blit(self.disc(28, (210, 210, 200), 160), (int(sx + dx * k) - 28, int(sy + dy * k) - 28))
         ready = p.cool <= 0
-        self.round_button(FIRE_AT, 62, (200, 80, 50), ready, 1 - p.cool / p.reload,
+        self.round_button(FIRE_AT, 62, (200, 80, 50), ready, 1 - p.cool / max(p.total, 0.1),
                           "ОГОНЬ" if ready else "%.1f" % p.cool)
+        if p.drum:
+            self.drum_icons(p.loaded or (p.drum if ready else 0), p.drum)
         for pos, keys, cool, label in ((KIT_AT, PARTS, b.kit_cool, "РЕМ"), (MED_AT, CREWMEN, b.med_cool, "АПТ")):
             need = any(p.state[k] for k in keys)
             self.round_button(pos, 42, (70, 150, 90) if need else (100, 112, 100), cool <= 0, 1 - cool / 30, label,

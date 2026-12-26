@@ -8,7 +8,7 @@ source.include_exts = py,png
 source.include_patterns = main.py,icon.png,presplash.png
 source.exclude_dirs = docs,store,bin,.github
 # при каждом обновлении в магазине увеличивайте номер
-version = 11.0
+version = 11.1
 requirements = python3==3.10.14,hostpython3==3.10.14,pygame
 orientation = landscape
 fullscreen = 1
