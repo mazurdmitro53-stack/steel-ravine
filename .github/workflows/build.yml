@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -55,3 +57,15 @@ jobs:
         with:
           name: steel-ravine-apk
           path: bin/*.apk
+      - name: Release with a plain .apk download
+        if: env.HAS_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -n 's/^version = //p' buildozer.spec)
+          cp bin/*.apk "steel-ravine-$VERSION.apk"
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            gh release upload "v$VERSION" "steel-ravine-$VERSION.apk" --clobber
+          else
+            gh release create "v$VERSION" "steel-ravine-$VERSION.apk" --target "$GITHUB_SHA" --title "Steel Ravine $VERSION" --notes "Android APK"
+          fi
