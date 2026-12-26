@@ -825,11 +825,9 @@ class Cloud:
         signed = url + "".join(k + params[k] for k in sorted(params)) + self.key
         url += "&signature=" + hashlib.sha1(signed.encode("utf-8")).hexdigest()
         try:
-            try:
-                import certifi
-                context = ssl.create_default_context(cafile=certifi.where())
-            except ImportError:
-                context = ssl.create_default_context()
+            # в APK Python не видит сертификаты Android: сборка кладёт свой список рядом с игрой
+            bundle = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cacert.pem")
+            context = ssl.create_default_context(cafile=bundle if os.path.exists(bundle) else None)
             body = urllib.parse.urlencode(params).encode("ascii")
             with urllib.request.urlopen(url, body, timeout=8, context=context) as answer:
                 return json.loads(answer.read().decode("utf-8"))["response"]

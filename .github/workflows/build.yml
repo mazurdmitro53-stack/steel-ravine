@@ -39,6 +39,10 @@ jobs:
           git clone -q --depth 1 -b v2026.05.09 https://github.com/kivy/python-for-android "$HOME/p4a"
           python .github/keep_saves.py "$HOME/p4a"
           sed -i "/^android.api/a p4a.source_dir = $HOME/p4a" buildozer.spec
+      - name: Root certificates for HTTPS inside the APK
+        run: |
+          pip install certifi
+          cp "$(python -c 'import certifi; print(certifi.where())')" cacert.pem
       - name: Game Jolt keys for online accounts
         if: env.HAS_CLOUD == 'true'
         env:

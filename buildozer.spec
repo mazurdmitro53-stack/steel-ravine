@@ -4,12 +4,12 @@ package.name = stalnoyovrag
 # после первой публикации package.domain и package.name менять нельзя
 package.domain = com.mazurdmitro53
 source.dir = .
-source.include_exts = py,png
-source.include_patterns = main.py,icon.png,presplash.png
+source.include_exts = py,png,pem
+source.include_patterns = main.py,icon.png,presplash.png,cacert.pem
 source.exclude_dirs = docs,store,bin,.github
 # при каждом обновлении в магазине увеличивайте номер
 version = 11.3
-requirements = python3==3.10.14,hostpython3==3.10.14,pygame,openssl,certifi
+requirements = python3==3.10.14,hostpython3==3.10.14,pygame,openssl
 android.permissions = INTERNET
 orientation = landscape
 fullscreen = 1
