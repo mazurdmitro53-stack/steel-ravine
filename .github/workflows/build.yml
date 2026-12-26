@@ -31,6 +31,11 @@ jobs:
           yes | "$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
           "$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" "platform-tools" "build-tools;36.0.0" "platforms;android-36"
           sed -i "/^android.api/a android.sdk_path = $SDK\nandroid.skip_update = True" buildozer.spec
+      - name: python-for-android that keeps saves on update
+        run: |
+          git clone -q --depth 1 -b v2026.05.09 https://github.com/kivy/python-for-android "$HOME/p4a"
+          python .github/keep_saves.py "$HOME/p4a"
+          sed -i "/^android.api/a p4a.source_dir = $HOME/p4a" buildozer.spec
       - name: Test APK (no signing key yet)
         if: env.HAS_KEY != 'true'
         run: buildozer android debug

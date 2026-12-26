@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""СТАЛЬНОЙ ОВРАГ 11.1: танковая аркада для Pydroid 3 (Android).
+"""СТАЛЬНОЙ ОВРАГ 11.2: танковая аркада для Pydroid 3 (Android).
 
 Запуск: установить pygame (Pip -> pygame), открыть этот файл и нажать Play.
 На компьютере: WASD - ехать, мышь - прицел и кнопки, пробел - огонь,
@@ -784,8 +784,10 @@ try:
 except NameError:
     FOLDER = os.getcwd()
 _private = os.environ.get("ANDROID_PRIVATE")
-if _private and FOLDER.startswith(os.path.join(_private, "app")):
-    FOLDER = _private  # в собранном APK папка app заменяется при обновлении
+if _private and "P4A_BOOTSTRAP" in os.environ:
+    # собранный APK: папка игры стирается при каждом обновлении, сохранения держим выше неё.
+    # Пути не сравниваем: /data/user/0/... и /data/data/... это одна и та же папка.
+    FOLDER = _private
 SAVE = os.path.join(FOLDER, "ovrag_save.json")  # сохранение прошлых версий
 ACCOUNTS_FILE = os.path.join(FOLDER, "ovrag_accounts.json")
 ACCOUNTS = None
@@ -3726,6 +3728,7 @@ FPS %d  расчёты %d  рисование %d  экран %d мс  %s~FPS %d 
 ЯЗЫК~LANGUAGE~МОВА~SPRACHE~LANGUE~IDIOMA~IDIOMA~JĘZYK
 Язык~Language~Мова~Sprache~Langue~Idioma~Idioma~Język
 ЯЗЫК~LANGUAGE~МОВА~SPRACHE~LANGUE~IDIOMA~IDIOMA~JĘZYK
+Между выстрелами, с~Between shots, s~Між пострілами, с~Zwischen Schüssen, s~Entre les tirs, s~Entre disparos, s~Entre disparos, s~Między strzałami, s
 барабан~autoloader~барабан~Trommel~barillet~cargador~tambor~magazynek
 барабан: %d~autoloader: %d~барабан: %d~Trommel: %d~barillet : %d~cargador: %d~tambor: %d~magazynek: %d
 """
@@ -4481,6 +4484,7 @@ class Game:
         # название, значение, чем больше тем лучше, формат
         return [("Прочность", int(st["hp"]), True, "%d"), ("Урон", int(st["dmg"]), True, "%d"),
                 ("Перезарядка, с", st["reload"], False, "%.2f"),
+                ("Между выстрелами, с", spec.get("gap"), False, "%.2f"),  # только у барабана
                 ("Урон в минуту", int(st["dmg"] * volley * shells * 60 / cycle), True, "%d"),
                 ("Защита лба, %", int(round((1.15 - front) * 100)), True, "%d"),
                 ("Защита борта, %", int(round((1.15 - side) * 100)), True, "%d"),
@@ -4522,19 +4526,21 @@ class Game:
             note += ", барабан: %d" % noted["drum"]
         self.text(s, title, 30, (660, 84), (240, 214, 90), "midleft")
         self.text(s, note, 19, (660, 106), (180, 186, 170), "midleft", maxw=286)
-        for n, (label, value, more_is_better, fmt) in enumerate(current):
-            y = 128 + n * 28
-            shown = new[n][1] if new else value
-            self.text(s, label, 21, (660, y), anchor="midleft")
-            self.text(s, fmt % shown, 23, (880, y), anchor="midright")
-            diff = shown - value
+        rows = [(row, new[n][1] if new else row[1]) for n, row in enumerate(current)]
+        rows = [(row, shown) for row, shown in rows if row[1] is not None or shown is not None]
+        step = 26 if len(rows) > 12 else 28
+        for n, ((label, value, more_is_better, fmt), shown) in enumerate(rows):
+            y = 128 + n * step
+            self.text(s, label, 21, (660, y), anchor="midleft", maxw=170)
+            self.text(s, "-" if shown is None else fmt % shown, 23, (880, y), anchor="midright")
+            diff = 0 if shown is None or value is None else shown - value
             if new and abs(diff) > 0.004:
                 good = (diff > 0) == more_is_better
                 color = (110, 225, 110) if good else (240, 100, 90)
                 tri = [(892, y + 4), (902, y + 4), (897, y - 5)] if diff > 0 else [(892, y - 4), (902, y - 4), (897, y + 5)]
                 pygame.draw.polygon(s, color, tri)
                 self.text(s, fmt % abs(diff), 20, (948, y), color, "midright")
-            s.fill((60, 66, 58), (660, y + 12, 280, 2))
+            s.fill((60, 66, 58), (660, y + step // 2 - 2, 280, 2))
 
     def action_bar(self, spec):
         """большая кнопка действия для выбранного модуля или танка"""
