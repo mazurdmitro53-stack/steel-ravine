@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""СТАЛЬНОЙ ОВРАГ 11.2: танковая аркада для Pydroid 3 (Android).
+"""СТАЛЬНОЙ ОВРАГ 11.3: танковая аркада для Pydroid 3 (Android).
 
 Запуск: установить pygame (Pip -> pygame), открыть этот файл и нажать Play.
 На компьютере: WASD - ехать, мышь - прицел и кнопки, пробел - огонь,
@@ -11,12 +11,14 @@ import base64
 import datetime
 import hashlib
 import heapq
+import hmac
 import json
 import re
 import math
 import os
 import random
 import sys
+import threading
 import time
 import zlib
 
@@ -791,6 +793,128 @@ if _private and "P4A_BOOTSTRAP" in os.environ:
 SAVE = os.path.join(FOLDER, "ovrag_save.json")  # сохранение прошлых версий
 ACCOUNTS_FILE = os.path.join(FOLDER, "ovrag_accounts.json")
 ACCOUNTS = None
+VERSION = "11.3"  # после обновления игра один раз просит войти заново
+
+
+class CloudError(Exception):
+    pass
+
+
+class Cloud:
+    """копия аккаунта в хранилище Game Jolt: переживает удаление игры.
+    Всё шифруется паролем игрока до отправки. Без ключей (cloud_keys.py) выключено."""
+
+    URL = "https://api.gamejolt.com/api/game/v1_2/data-store/"
+
+    def __init__(self):
+        try:
+            import cloud_keys
+            self.game, self.key = str(cloud_keys.GAME_ID).strip(), str(cloud_keys.PRIVATE_KEY).strip()
+        except (ImportError, AttributeError):
+            self.game = self.key = ""
+        self.on = bool(self.game and self.key)
+        self.jobs, self.busy = {}, threading.Condition()
+        if self.on:
+            threading.Thread(target=self.worker, daemon=True).start()
+
+    def request(self, action, params):
+        import ssl
+        import urllib.parse
+        import urllib.request
+        url = self.URL + action + "/?" + urllib.parse.urlencode({"game_id": self.game, "format": "json"})
+        signed = url + "".join(k + params[k] for k in sorted(params)) + self.key
+        url += "&signature=" + hashlib.sha1(signed.encode("utf-8")).hexdigest()
+        try:
+            try:
+                import certifi
+                context = ssl.create_default_context(cafile=certifi.where())
+            except ImportError:
+                context = ssl.create_default_context()
+            body = urllib.parse.urlencode(params).encode("ascii")
+            with urllib.request.urlopen(url, body, timeout=8, context=context) as answer:
+                return json.loads(answer.read().decode("utf-8"))["response"]
+        except (OSError, ValueError, KeyError) as error:
+            raise CloudError(str(error))
+
+    @staticmethod
+    def slot(name):
+        return "acc_" + hashlib.sha256(name.lower().encode("utf-8")).hexdigest()[:40]
+
+    def fetch(self, name):
+        """зашифрованный пакет или None, если такого аккаунта нет"""
+        answer = self.request("", {"key": self.slot(name)})
+        if str(answer.get("success")).lower() == "true":
+            try:
+                return json.loads(answer["data"])
+            except (KeyError, TypeError, ValueError) as error:
+                raise CloudError(str(error))
+        if "no item" in str(answer.get("message", "")).lower():
+            return None
+        raise CloudError(str(answer.get("message")))
+
+    @staticmethod
+    def keys(password, salt):
+        both = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt), 60000, 64)
+        return both.hex()
+
+    @staticmethod
+    def crypt(key, nonce, data):
+        stream = b"".join(hmac.new(key, nonce + n.to_bytes(4, "big"), "sha256").digest()
+                          for n in range(len(data) // 32 + 1))
+        return bytes(a ^ b for a, b in zip(data, stream))
+
+    def seal(self, key_hex, salt, payload):
+        key, nonce = bytes.fromhex(key_hex), os.urandom(16)
+        secret = self.crypt(key[:32], nonce, zlib.compress(payload.encode("utf-8"), 9))
+        return json.dumps({"salt": salt, "nonce": nonce.hex(), "data": base64.b64encode(secret).decode("ascii"),
+                           "tag": hmac.new(key[32:], nonce + secret, "sha256").hexdigest()})
+
+    def open(self, key_hex, pack):
+        """расшифрованный словарь или None, если пароль не тот или пакет испорчен"""
+        try:
+            key, nonce = bytes.fromhex(key_hex), bytes.fromhex(pack["nonce"])
+            secret = base64.b64decode(pack["data"])
+            if not hmac.compare_digest(hmac.new(key[32:], nonce + secret, "sha256").hexdigest(), pack["tag"]):
+                return None
+            return json.loads(zlib.decompress(self.crypt(key[:32], nonce, secret)).decode("utf-8"))
+        except (ValueError, KeyError, TypeError, zlib.error):
+            return None
+
+    # отправка идёт в фоне, чтобы игра не замирала
+    def push(self, name, key_hex, salt, payload, fresh=False):
+        with self.busy:
+            waiting = self.jobs.get(name.lower())
+            self.jobs[name.lower()] = (name, key_hex, salt, payload, fresh or bool(waiting and waiting[4]))
+            self.busy.notify()
+
+    def remove(self, name):
+        with self.busy:
+            self.jobs.pop(name.lower(), None)
+        self.request("remove", {"key": self.slot(name)})
+
+    def send(self, name, key_hex, salt, payload, fresh):
+        old = None if fresh else self.fetch(name)
+        if old is not None:
+            stored = self.open(key_hex, old)
+            if stored is None or stored.get("rev", 0) > json.loads(payload)["rev"]:
+                return  # чужой пароль или в облаке прогресс новее: не затираем
+        self.request("set", {"key": self.slot(name), "data": self.seal(key_hex, salt, payload)})
+
+    def worker(self):
+        while True:
+            with self.busy:
+                while not self.jobs:
+                    self.busy.wait()
+            time.sleep(2)  # несколько изменений подряд уходят одним запросом
+            with self.busy:
+                jobs, self.jobs = list(self.jobs.values()), {}
+            for job in jobs:
+                try:
+                    self.send(*job)
+                except CloudError:
+                    with self.busy:  # нет сети: повторим позже
+                        self.jobs.setdefault(job[0].lower(), job)
+                    time.sleep(20)
 
 
 def upgrade_save(old=None):
@@ -859,13 +983,41 @@ class Accounts:
         elif stored:
             self.data = stored
         self.current = None
+        self.cloud = Cloud()
         last = self.data.get("last")
-        if last in self.data["accounts"]:
+        if last in self.data["accounts"] and self.data.get("version") == VERSION:
             self.current = last
             acc = self.data["accounts"][last]
             acc["save"] = upgrade_save(acc["save"])
+            self.upload(last)  # досылаем то, что не успело уйти в прошлый раз
+
+    def stamp(self):
+        """растит номер версии прогресса, если он изменился, и ставит отправку в облако"""
+        acc = self.data["accounts"].get(self.current)
+        if not acc:
+            return
+        mark = hashlib.sha1(json.dumps([acc["save"], acc["hash"]], sort_keys=True).encode("utf-8")).hexdigest()
+        if mark != acc.get("mark"):
+            acc["mark"], acc["rev"] = mark, acc.get("rev", 0) + 1
+            self.upload(self.current)
+
+    def payload(self, name):
+        acc = self.data["accounts"][name]
+        return json.dumps({"name": name, "created": acc["created"], "rev": acc.get("rev", 0), "save": acc["save"]})
+
+    def upload(self, name, fresh=False):
+        acc = self.data["accounts"][name]
+        if self.cloud.on and acc.get("ckey"):
+            self.cloud.push(name, acc["ckey"], acc["csalt"], self.payload(name), fresh)
+
+    def link(self, name, password):
+        """запоминает ключ шифрования облачной копии (пароль на диск не пишется)"""
+        acc = self.data["accounts"][name]
+        acc["csalt"] = os.urandom(16).hex()
+        acc["ckey"] = Cloud.keys(password, acc["csalt"])
 
     def write(self):
+        self.stamp()
         try:
             with open(ACCOUNTS_FILE + ".tmp", "w", encoding="utf-8") as f:
                 json.dump(self.data, f, ensure_ascii=False)
@@ -902,11 +1054,19 @@ class Accounts:
             return "Пароль: минимум 4 символа"
         if password != repeat:
             return "Пароли не совпадают"
+        if self.cloud.on:
+            try:
+                if self.cloud.fetch(name) is not None:
+                    return "Такое имя уже занято"
+            except CloudError:
+                return "Для регистрации нужен интернет"
         old = None if self.data["accounts"] else read_json(SAVE)
         acc = {"created": str(datetime.date.today()), "save": upgrade_save(old)}
         self.set_password(acc, password)
         self.data["accounts"][name] = acc
         self.current = self.data["last"] = name
+        self.data["version"] = VERSION
+        self.link(name, password)
         if not self.write():
             return "Не удалось записать файл. Проверьте доступ к памяти"
         if old:  # прогресс переходит первому аккаунту только один раз
@@ -917,12 +1077,40 @@ class Accounts:
         return None
 
     def login(self, name, password):
-        if not self.check(name, password):
-            return "Неверный пароль"
-        acc = self.data["accounts"][name]
+        """вход по имени и паролю: из памяти телефона или из облака"""
+        name = name.strip()
+        if not name:
+            return "Имя: от 2 до 14 символов"
+        local = next((n for n in self.data["accounts"] if n.lower() == name.lower()), None)
+        known = local is not None and self.check(local, password)
+        pack = stored = None
+        if self.cloud.on:
+            try:
+                pack = self.cloud.fetch(name)
+            except CloudError:
+                if not known:
+                    return "Нет связи с интернетом"
+            if pack:
+                key = Cloud.keys(password, str(pack.get("salt", "")) or "00")
+                stored = self.cloud.open(key, pack)
+        if not known and stored is None:
+            return "Неверный пароль" if local or pack else "Аккаунт не найден"
+        if stored is not None and (not known or stored.get("rev", 0) > self.data["accounts"][local].get("rev", 0)):
+            local = local or str(stored.get("name", name))[:14]
+            acc = {"created": str(stored.get("created", datetime.date.today())), "save": stored["save"],
+                   "rev": stored.get("rev", 0)}
+            self.set_password(acc, password)
+            self.data["accounts"][local] = acc
+        acc = self.data["accounts"][local]
         acc["save"] = upgrade_save(acc["save"])
-        self.current = self.data["last"] = name
+        self.current = self.data["last"] = local
+        self.data["version"] = VERSION
+        if stored is not None:  # ключ уже есть в облаке: пользуемся им
+            acc["csalt"], acc["ckey"] = pack["salt"], key
+        else:
+            self.link(local, password)
         self.write()
+        self.upload(local)
         return None
 
     def logout(self):
@@ -936,13 +1124,25 @@ class Accounts:
             return "Пароль: минимум 4 символа"
         if new != repeat:
             return "Пароли не совпадают"
+        if self.cloud.on:
+            try:
+                self.cloud.fetch(self.current)
+            except CloudError:
+                return "Нет связи с интернетом"
         self.set_password(self.data["accounts"][self.current], new)
-        self.write()
+        self.link(self.current, new)
+        self.write()  # новый хеш поднимет номер прогресса
+        self.upload(self.current, fresh=True)  # копию со старым паролем заменяем
         return None
 
     def delete(self, password):
         if not self.check(self.current, password):
             return "Неверный пароль"
+        if self.cloud.on:
+            try:
+                self.cloud.remove(self.current)
+            except CloudError:
+                return "Нет связи с интернетом"
         del self.data["accounts"][self.current]
         self.logout()
         return None
@@ -3729,6 +3929,14 @@ FPS %d  расчёты %d  рисование %d  экран %d мс  %s~FPS %d 
 Язык~Language~Мова~Sprache~Langue~Idioma~Idioma~Język
 ЯЗЫК~LANGUAGE~МОВА~SPRACHE~LANGUE~IDIOMA~IDIOMA~JĘZYK
 Между выстрелами, с~Between shots, s~Між пострілами, с~Zwischen Schüssen, s~Entre les tirs, s~Entre disparos, s~Entre disparos, s~Między strzałami, s
+Войдите, чтобы играть~Log in to play~Увійдіть, щоб грати~Zum Spielen anmelden~Connectez-vous pour jouer~Inicia sesión para jugar~Entre para jogar~Zaloguj się, aby grać
+Войти~Log in~Увійти~Anmelden~Connexion~Entrar~Entrar~Zaloguj
+по имени и паролю~with name and password~за іменем і паролем~mit Name und Passwort~avec nom et mot de passe~con nombre y contraseña~com nome e senha~nazwą i hasłem
+Аккаунт не найден~Account not found~Акаунт не знайдено~Konto nicht gefunden~Compte introuvable~Cuenta no encontrada~Conta não encontrada~Nie znaleziono konta
+Нет связи с интернетом~No internet connection~Немає зв'язку з інтернетом~Keine Internetverbindung~Pas de connexion internet~Sin conexión a internet~Sem conexão com a internet~Brak połączenia z internetem
+Для регистрации нужен интернет~Registration needs internet~Для реєстрації потрібен інтернет~Registrierung braucht Internet~Internet requis pour s'inscrire~El registro necesita internet~O registro precisa de internet~Rejestracja wymaga internetu
+Подождите...~Please wait...~Зачекайте...~Bitte warten...~Patientez...~Espera...~Aguarde...~Czekaj...
+Аккаунт сохраняется в интернете. Не берите пароль от почты или соцсетей.~Your account is saved online. Don't reuse your email or social media password.~Акаунт зберігається в інтернеті. Не беріть пароль від пошти чи соцмереж.~Dein Konto wird online gespeichert. Nutze nicht dein E-Mail- oder Social-Passwort.~Compte sauvegardé en ligne. N'utilisez pas le mot de passe de votre e-mail ou réseau social.~Tu cuenta se guarda en línea. No uses la contraseña de tu correo o redes sociales.~Sua conta é salva online. Não use a senha do e-mail ou das redes sociais.~Konto jest zapisywane online. Nie używaj hasła do poczty ani mediów społecznościowych.
 барабан~autoloader~барабан~Trommel~barillet~cargador~tambor~magazynek
 барабан: %d~autoloader: %d~барабан: %d~Trommel: %d~barillet : %d~cargador: %d~tambor: %d~magazynek: %d
 """
@@ -4865,6 +5073,10 @@ class Game:
         if f["active"] < len(f["fields"]) - 1:
             f["active"] += 1
         else:
+            if self.accounts.cloud.on:  # сеть может отвечать несколько секунд
+                f["error"] = "Подождите..."
+                self.draw_form()
+                self.present()
             f["error"] = f["action"](*f["values"]) or ""
 
     def draw_form(self):
@@ -4912,6 +5124,12 @@ class Game:
             self.enter_account()
         return error
 
+    def do_login(self, name, password):
+        error = self.accounts.login(name, password)
+        if not error:
+            self.enter_account()
+        return error
+
     def login_form(self, name):
         def action(password):
             error = self.accounts.login(name, password)
@@ -4925,7 +5143,7 @@ class Game:
         s.fill((34, 40, 34))
         self.text(s, "СТАЛЬНОЙ ОВРАГ", 72, (W / 2, 52), (240, 214, 90))
         names = self.accounts.names()
-        self.text(s, "Выберите аккаунт" if names else "Создайте аккаунт, чтобы начать", 30, (W / 2, 108))
+        self.text(s, "Войдите, чтобы играть", 30, (W / 2, 108))
         pages = max(1, (len(names) + 3) // 4)
         self.page %= pages
         for n, name in enumerate(names[self.page * 4:self.page * 4 + 4]):
@@ -4933,13 +5151,18 @@ class Game:
                 self.login_form(name)
         if pages > 1 and self.button((160, 436, 200, 46), "Ещё", 30):
             self.page += 1
-        if self.button((520, 140, 380, 80), "Новый аккаунт", 40, active=True):
+        if self.button((520, 140, 380, 72), "Войти", 40, active=True, sub="по имени и паролю"):
+            self.open_form("Вход", [("Имя", False), ("Пароль", True)], self.do_login, "login")
+        if self.button((520, 222, 380, 72), "Новый аккаунт", 36):
             self.open_form("Регистрация", [("Имя", False), ("Пароль", True), ("Ещё раз", True)],
                            self.do_register, "login")
-        for n, filename in enumerate(self.accounts.import_files()[:3]):
-            if self.button((520, 236 + n * 66, 380, 58), "Загрузить из файла", 28, sub=filename):
+        for n, filename in enumerate(self.accounts.import_files()[:2]):
+            if self.button((520, 306 + n * 66, 380, 58), "Загрузить из файла", 28, sub=filename):
                 name = self.accounts.import_file(filename)
                 self.note = "Аккаунт %s добавлен, войдите с паролем" % name if name else "Файл повреждён"
+        if self.accounts.cloud.on:
+            self.text(s, "Аккаунт сохраняется в интернете. Не берите пароль от почты или соцсетей.", 22,
+                      (W / 2, 470), (180, 190, 170), maxw=900)
         self.text(s, self.note, 26, (W / 2, 500), (150, 220, 150))
         if self.button((14, 12, 140, 48), "Выход", 30):
             self.running = False

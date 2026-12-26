@@ -8,8 +8,9 @@ source.include_exts = py,png
 source.include_patterns = main.py,icon.png,presplash.png
 source.exclude_dirs = docs,store,bin,.github
 # при каждом обновлении в магазине увеличивайте номер
-version = 11.2
-requirements = python3==3.10.14,hostpython3==3.10.14,pygame
+version = 11.3
+requirements = python3==3.10.14,hostpython3==3.10.14,pygame,openssl,certifi
+android.permissions = INTERNET
 orientation = landscape
 fullscreen = 1
 icon.filename = %(source.dir)s/icon.png
