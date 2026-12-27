@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""СТАЛЬНОЙ ОВРАГ 11.5: танковая аркада для Pydroid 3 (Android).
+"""СТАЛЬНОЙ ОВРАГ 11.6: танковая аркада для Pydroid 3 (Android).
 
 Запуск: установить pygame (Pip -> pygame), открыть этот файл и нажать Play.
 На компьютере: WASD - ехать, мышь - прицел и кнопки, пробел - огонь,
@@ -315,8 +315,8 @@ for _cat, _list in (("premium", PREMIUM), ("collector", COLLECTOR)):
         if _cat == "collector":
             _c["speed"] *= 1.04
         CLASSES.append(_c)
-# крупный калибр: урон за выстрел
-BIG_GUNS = {"T49": 560, "XM551": 640}
+# крупный калибр: (урон за выстрел, перезарядка). Огромный снаряд заряжают долго.
+BIG_GUNS = {"T49": (560, 9.0), "XM551": (640, 10.0)}
 # танки с барабаном: (снарядов, доля урона обычного орудия)
 DRUMS = {
     "T37": (4, 0.62), "M41 Bulldog": (5, 0.58),
@@ -337,7 +337,7 @@ def shell_load(dmg, kind):
 
 for _c in CLASSES:
     if _c["name"] in BIG_GUNS:
-        _c["dmg"] = BIG_GUNS[_c["name"]]
+        _c["dmg"] = BIG_GUNS[_c["name"]][0]
     _n, _share = DRUMS.get(_c["name"], (1, 1.0))
     _c["dmg"] *= _share
     _c["reload"] = _n * shell_load(_c["dmg"], _c["kind"])  # барабан заряжают по снаряду
@@ -345,6 +345,8 @@ for _c in CLASSES:
         _c["drum"], _c["gap"] = _n, 0.3 + 0.0035 * _c["dmg"]
     if _c["cat"] == "collector":
         _c["reload"] *= 0.94
+    if _c["name"] in BIG_GUNS:
+        _c["reload"] = BIG_GUNS[_c["name"]][1]
 BY_ID = {c["id"]: i for i, c in enumerate(CLASSES)}
 BOSS = dict(cat="", id="boss", name="Колосс", nation=0, tier=4, kind="h", role="босс", hp=6500, speed=74, turn=1.2,
             tturn=1.7, dmg=270, reload=4.2, view=900, r=46, armor=(0.6, 0.85, 1.3), burst=2, splash=60,)
@@ -800,7 +802,7 @@ if _private and "P4A_BOOTSTRAP" in os.environ:
 SAVE = os.path.join(FOLDER, "ovrag_save.json")  # сохранение прошлых версий
 ACCOUNTS_FILE = os.path.join(FOLDER, "ovrag_accounts.json")
 ACCOUNTS = None
-VERSION = "11.5"  # после обновления игра один раз просит войти заново
+VERSION = "11.6"  # после обновления игра один раз просит войти заново
 
 
 class CloudError(Exception):
