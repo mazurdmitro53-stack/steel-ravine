@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""СТАЛЬНОЙ ОВРАГ 11.4: танковая аркада для Pydroid 3 (Android).
+"""СТАЛЬНОЙ ОВРАГ 11.5: танковая аркада для Pydroid 3 (Android).
 
 Запуск: установить pygame (Pip -> pygame), открыть этот файл и нажать Play.
 На компьютере: WASD - ехать, мышь - прицел и кнопки, пробел - огонь,
@@ -313,31 +313,38 @@ for _cat, _list in (("premium", PREMIUM), ("collector", COLLECTOR)):
         _c["hp"] *= _power
         _c["dmg"] *= _power
         if _cat == "collector":
-            _c["reload"] *= 0.94
             _c["speed"] *= 1.04
         CLASSES.append(_c)
-# крупный калибр: (урон за выстрел, перезарядка)
-BIG_GUNS = {"T49": (560, 3.6), "XM551": (640, 3.9)}
-# танки с барабаном: (снарядов, пауза между выстрелами, доля урона обычного орудия)
+# крупный калибр: урон за выстрел
+BIG_GUNS = {"T49": 560, "XM551": 640}
+# танки с барабаном: (снарядов, доля урона обычного орудия)
 DRUMS = {
-    "T37": (4, 0.7, 0.62), "M41 Bulldog": (5, 0.7, 0.58),
-    "AMX 13 57": (6, 0.6, 0.55), "AMX 13 57 GF": (6, 0.55, 0.52), "AMX 13 75": (4, 0.9, 0.78),
-    "AMX 13 90": (4, 1.0, 0.82), "AMX 13 105": (3, 1.1, 0.85), "WZ-132-1 GF": (3, 0.9, 0.8),
-    "Lorraine 40 t": (3, 1.2, 0.8), "B-C 25 t": (3, 1.1, 0.82), "P.44 Pantera": (3, 1.3, 0.72),
-    "Standard B": (3, 1.2, 0.75), "Progetto 65": (4, 1.2, 0.65),
-    "AMX 50 100": (5, 1.4, 0.58), "AMX 50 120": (4, 1.6, 0.68), "AMX 50 B": (4, 1.6, 0.72), "AMX M4 54": (4, 1.7, 0.68),
-    "T54E1": (4, 1.6, 0.68), "T57 Heavy": (4, 1.5, 0.64), "Emil 1951": (3, 1.6, 0.74),
-    "AMX 50 Foch": (3, 2.0, 0.74), "Foch 155": (3, 2.3, 0.7), "Minotauro": (4, 1.6, 0.58),
+    "T37": (4, 0.62), "M41 Bulldog": (5, 0.58),
+    "AMX 13 57": (6, 0.55), "AMX 13 57 GF": (6, 0.52), "AMX 13 75": (4, 0.78),
+    "AMX 13 90": (4, 0.82), "AMX 13 105": (3, 0.85), "WZ-132-1 GF": (3, 0.8),
+    "Lorraine 40 t": (3, 0.8), "B-C 25 t": (3, 0.82), "P.44 Pantera": (3, 0.72),
+    "Standard B": (3, 0.75), "Progetto 65": (4, 0.65),
+    "AMX 50 100": (5, 0.58), "AMX 50 120": (4, 0.68), "AMX 50 B": (4, 0.72), "AMX M4 54": (4, 0.68),
+    "T54E1": (4, 0.68), "T57 Heavy": (4, 0.64), "Emil 1951": (3, 0.74),
+    "AMX 50 Foch": (3, 0.74), "Foch 155": (3, 0.7), "Minotauro": (4, 0.58),
 }
+
+
+def shell_load(dmg, kind):
+    """секунды на заряжание одного снаряда: чем мощнее, тем тяжелее и дольше"""
+    return 0.08 * dmg ** 0.65 * {"l": 0.92, "m": 0.96, "h": 1.08, "t": 1.0}[kind]
+
+
 for _c in CLASSES:
     if _c["name"] in BIG_GUNS:
-        _c["dmg"], _c["reload"] = BIG_GUNS[_c["name"]]
-    if _c["name"] in DRUMS:
-        _n, _gap, _share = DRUMS[_c["name"]]
-        _c["drum"], _c["gap"] = _n, _gap
-        _c["dmg"] *= _share
-        # весь цикл чуть длиннее, чем у обычного орудия: плата за быструю серию
-        _c["reload"] = _n * _share * _c["reload"] * 1.1 - (_n - 1) * _gap
+        _c["dmg"] = BIG_GUNS[_c["name"]]
+    _n, _share = DRUMS.get(_c["name"], (1, 1.0))
+    _c["dmg"] *= _share
+    _c["reload"] = _n * shell_load(_c["dmg"], _c["kind"])  # барабан заряжают по снаряду
+    if _n > 1:
+        _c["drum"], _c["gap"] = _n, 0.3 + 0.0035 * _c["dmg"]
+    if _c["cat"] == "collector":
+        _c["reload"] *= 0.94
 BY_ID = {c["id"]: i for i, c in enumerate(CLASSES)}
 BOSS = dict(cat="", id="boss", name="Колосс", nation=0, tier=4, kind="h", role="босс", hp=6500, speed=74, turn=1.2,
             tturn=1.7, dmg=270, reload=4.2, view=900, r=46, armor=(0.6, 0.85, 1.3), burst=2, splash=60,)
@@ -793,7 +800,7 @@ if _private and "P4A_BOOTSTRAP" in os.environ:
 SAVE = os.path.join(FOLDER, "ovrag_save.json")  # сохранение прошлых версий
 ACCOUNTS_FILE = os.path.join(FOLDER, "ovrag_accounts.json")
 ACCOUNTS = None
-VERSION = "11.4"  # после обновления игра один раз просит войти заново
+VERSION = "11.5"  # после обновления игра один раз просит войти заново
 
 
 class CloudError(Exception):
