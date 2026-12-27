@@ -8,6 +8,10 @@ import main  # noqa: E402
 
 cloud, name = main.Cloud(), "ci-check-" + os.urandom(4).hex()
 assert cloud.on, "cloud_keys.py is missing"
+# the log is public: describe only the shape of the key, never its characters
+print("key looks like a Game Jolt private key (32 hex characters):",
+      len(cloud.key) == 32 and all(c in "0123456789abcdef" for c in cloud.key.lower()),
+      "| length:", len(cloud.key), "| digits only:", cloud.key.isdigit())
 try:
     assert cloud.fetch(name) is None, "a missing account must read as None"
     key = cloud.keys("check-pass", "00" * 16)
