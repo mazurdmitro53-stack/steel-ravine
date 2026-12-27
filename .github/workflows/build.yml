@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 120
     env:
       HAS_KEY: ${{ secrets.KEYSTORE_B64 != '' }}
-      HAS_CLOUD: ${{ secrets.GJ_GAME_ID != '' && secrets.GJ_GAME_KEY != '' }}
+      HAS_CLOUD: ${{ secrets.GJ_GAME_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -46,7 +46,7 @@ jobs:
       - name: Game Jolt keys for online accounts
         if: env.HAS_CLOUD == 'true'
         env:
-          GJ_GAME_ID: ${{ secrets.GJ_GAME_ID }}
+          GJ_GAME_ID: "1137654"  # public: the number in the game page URL
           GJ_GAME_KEY: ${{ secrets.GJ_GAME_KEY }}
         run: |
           python -c 'import os; open("cloud_keys.py","w").write("GAME_ID = %r\nPRIVATE_KEY = %r\n" % (os.environ["GJ_GAME_ID"].strip(), os.environ["GJ_GAME_KEY"].strip()))'
