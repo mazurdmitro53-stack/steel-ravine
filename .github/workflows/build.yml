@@ -50,6 +50,11 @@ jobs:
           GJ_GAME_KEY: ${{ secrets.GJ_GAME_KEY }}
         run: |
           python -c 'import os; open("cloud_keys.py","w").write("GAME_ID = %r\nPRIVATE_KEY = %r\n" % (os.environ["GJ_GAME_ID"].strip(), os.environ["GJ_GAME_KEY"].strip()))'
+      - name: Check the keys against the real Game Jolt server
+        if: env.HAS_CLOUD == 'true'
+        run: |
+          pip install pygame
+          python .github/check_cloud.py
       - name: Test APK (no signing key yet)
         if: env.HAS_KEY != 'true'
         run: buildozer android debug

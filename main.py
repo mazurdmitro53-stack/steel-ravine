@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""СТАЛЬНОЙ ОВРАГ 11.3: танковая аркада для Pydroid 3 (Android).
+"""СТАЛЬНОЙ ОВРАГ 11.4: танковая аркада для Pydroid 3 (Android).
 
 Запуск: установить pygame (Pip -> pygame), открыть этот файл и нажать Play.
 На компьютере: WASD - ехать, мышь - прицел и кнопки, пробел - огонь,
@@ -793,11 +793,17 @@ if _private and "P4A_BOOTSTRAP" in os.environ:
 SAVE = os.path.join(FOLDER, "ovrag_save.json")  # сохранение прошлых версий
 ACCOUNTS_FILE = os.path.join(FOLDER, "ovrag_accounts.json")
 ACCOUNTS = None
-VERSION = "11.3"  # после обновления игра один раз просит войти заново
+VERSION = "11.4"  # после обновления игра один раз просит войти заново
 
 
 class CloudError(Exception):
-    pass
+    def __init__(self, reason, offline=False):
+        super().__init__(reason)
+        self.offline = offline  # не дозвонились до сервера (иначе сервер ответил отказом)
+
+    def text(self):
+        reason = str(self)[:80]
+        return "Нет связи с интернетом (%s)" % reason if self.offline else "Game Jolt: " + reason
 
 
 class Cloud:
@@ -821,18 +827,25 @@ class Cloud:
         import ssl
         import urllib.parse
         import urllib.request
-        url = self.URL + action + "/?" + urllib.parse.urlencode({"game_id": self.game, "format": "json"})
-        signed = url + "".join(k + params[k] for k in sorted(params)) + self.key
+        query = {"game_id": self.game, "format": "json"}
+        body = None
+        if action == "set":  # данные длинные: POST, в подпись входят поля по алфавиту
+            body = urllib.parse.urlencode(params).encode("ascii")
+        else:  # чтение и удаление: обычный GET
+            query.update(params)
+        url = self.URL + (action + "/" if action else "") + "?" + urllib.parse.urlencode(query)
+        signed = url + ("".join(k + params[k] for k in sorted(params)) if body else "") + self.key
         url += "&signature=" + hashlib.sha1(signed.encode("utf-8")).hexdigest()
         try:
             # в APK Python не видит сертификаты Android: сборка кладёт свой список рядом с игрой
             bundle = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cacert.pem")
             context = ssl.create_default_context(cafile=bundle if os.path.exists(bundle) else None)
-            body = urllib.parse.urlencode(params).encode("ascii")
             with urllib.request.urlopen(url, body, timeout=8, context=context) as answer:
                 return json.loads(answer.read().decode("utf-8"))["response"]
-        except (OSError, ValueError, KeyError) as error:
-            raise CloudError(str(error))
+        except OSError as error:
+            raise CloudError(str(getattr(error, "reason", error)), offline=True)
+        except (ValueError, KeyError) as error:
+            raise CloudError("bad answer: %s" % error)
 
     @staticmethod
     def slot(name):
@@ -1056,8 +1069,8 @@ class Accounts:
             try:
                 if self.cloud.fetch(name) is not None:
                     return "Такое имя уже занято"
-            except CloudError:
-                return "Для регистрации нужен интернет"
+            except CloudError as error:
+                return error.text()
         old = None if self.data["accounts"] else read_json(SAVE)
         acc = {"created": str(datetime.date.today()), "save": upgrade_save(old)}
         self.set_password(acc, password)
@@ -1085,9 +1098,9 @@ class Accounts:
         if self.cloud.on:
             try:
                 pack = self.cloud.fetch(name)
-            except CloudError:
+            except CloudError as error:
                 if not known:
-                    return "Нет связи с интернетом"
+                    return error.text()
             if pack:
                 key = Cloud.keys(password, str(pack.get("salt", "")) or "00")
                 stored = self.cloud.open(key, pack)
@@ -1125,8 +1138,8 @@ class Accounts:
         if self.cloud.on:
             try:
                 self.cloud.fetch(self.current)
-            except CloudError:
-                return "Нет связи с интернетом"
+            except CloudError as error:
+                return error.text()
         self.set_password(self.data["accounts"][self.current], new)
         self.link(self.current, new)
         self.write()  # новый хеш поднимет номер прогресса
@@ -1139,8 +1152,8 @@ class Accounts:
         if self.cloud.on:
             try:
                 self.cloud.remove(self.current)
-            except CloudError:
-                return "Нет связи с интернетом"
+            except CloudError as error:
+                return error.text()
         del self.data["accounts"][self.current]
         self.logout()
         return None
@@ -3933,6 +3946,7 @@ FPS %d  расчёты %d  рисование %d  экран %d мс  %s~FPS %d 
 Аккаунт не найден~Account not found~Акаунт не знайдено~Konto nicht gefunden~Compte introuvable~Cuenta no encontrada~Conta não encontrada~Nie znaleziono konta
 Нет связи с интернетом~No internet connection~Немає зв'язку з інтернетом~Keine Internetverbindung~Pas de connexion internet~Sin conexión a internet~Sem conexão com a internet~Brak połączenia z internetem
 Для регистрации нужен интернет~Registration needs internet~Для реєстрації потрібен інтернет~Registrierung braucht Internet~Internet requis pour s'inscrire~El registro necesita internet~O registro precisa de internet~Rejestracja wymaga internetu
+Нет связи с интернетом (%s)~No internet connection (%s)~Немає зв'язку з інтернетом (%s)~Keine Internetverbindung (%s)~Pas de connexion internet (%s)~Sin conexión a internet (%s)~Sem conexão com a internet (%s)~Brak połączenia z internetem (%s)
 Подождите...~Please wait...~Зачекайте...~Bitte warten...~Patientez...~Espera...~Aguarde...~Czekaj...
 Аккаунт сохраняется в интернете. Не берите пароль от почты или соцсетей.~Your account is saved online. Don't reuse your email or social media password.~Акаунт зберігається в інтернеті. Не беріть пароль від пошти чи соцмереж.~Dein Konto wird online gespeichert. Nutze nicht dein E-Mail- oder Social-Passwort.~Compte sauvegardé en ligne. N'utilisez pas le mot de passe de votre e-mail ou réseau social.~Tu cuenta se guarda en línea. No uses la contraseña de tu correo o redes sociales.~Sua conta é salva online. Não use a senha do e-mail ou das redes sociais.~Konto jest zapisywane online. Nie używaj hasła do poczty ani mediów społecznościowych.
 барабан~autoloader~барабан~Trommel~barillet~cargador~tambor~magazynek
@@ -5088,7 +5102,7 @@ class Game:
             shown = "*" * len(value) if secret else value
             if self.button((316, y, 420, 46), shown + ("_" if f["active"] == n else ""), 32, f["active"] == n, raw=True):
                 f["active"] = n
-        self.text(s, f["error"], 26, (W / 2, 222), (240, 130, 100))
+        self.text(s, f["error"], 26, (W / 2, 222), (240, 130, 100), maxw=920)
         cyrillic = ["1234567890", "йцукенгшщзхї", "фівапролджєґ", "ячсмитьбю_-"] if TR.lang == "uk" else \
             ["1234567890", "йцукенгшщзхъ", "фывапролджэё", "ячсмитьбю_-"]
         rows = cyrillic if f["rus"] else ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm_-"]
