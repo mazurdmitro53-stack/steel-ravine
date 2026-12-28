@@ -5593,7 +5593,7 @@ class Game:
                 mid = top + (step - 6) // 2
                 s.blit(art, art.get_rect(center=(left + 58, mid)))
                 tier = 0 if t.spec is BOSS else t.spec["tier"]
-                self.text(s, ROMAN[tier] if tier else "★", 28, (left + 134, mid), (240, 214, 90))
+                self.text(s, ROMAN[tier] if tier else "!", 28, (left + 134, mid), (240, 214, 90))
                 name = t.spec["name"] if tier else "КОЛОСС"
                 self.text(s, name, 28, (left + 168, mid), anchor="midleft", maxw=170)
                 self.text(s, "Вы" if t.player else SHORT.get(t.spec.get("kind"), "") if tier else "", 24, (left + 424, mid),
