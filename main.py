@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""СТАЛЬНОЙ ОВРАГ 12.0: танковая аркада для Pydroid 3 (Android).
+"""СТАЛЬНОЙ ОВРАГ 12.1: танковая аркада для Pydroid 3 (Android).
 
 Запуск: установить pygame (Pip -> pygame), открыть этот файл и нажать Play.
 На компьютере: WASD - ехать, мышь - прицел и кнопки, пробел - огонь,
@@ -904,7 +904,7 @@ if _private and "P4A_BOOTSTRAP" in os.environ:
 SAVE = os.path.join(FOLDER, "ovrag_save.json")  # сохранение прошлых версий
 ACCOUNTS_FILE = os.path.join(FOLDER, "ovrag_accounts.json")
 ACCOUNTS = None
-VERSION = "12.0"  # после обновления игра один раз просит войти заново
+VERSION = "12.1"  # после обновления игра один раз просит войти заново
 
 
 class CloudError(Exception):
@@ -2201,16 +2201,26 @@ class Battle:
         self.moe_info = None
         self.tanks.append(self.player)
         if mode in ("capture", "team", "revive"):
-            squad = [self.match_class() for _ in range(4)]
+            used = {cls}
+
+            def pick(tier, arty=False):  # случайная машина, по возможности без повторов в бою
+                pool = [i for i, c in enumerate(CLASSES)
+                        if c["tier"] == tier and not c["cat"] and (c["kind"] == "a") == arty]
+                i = random.choice([i for i in pool if i not in used] or pool)
+                used.add(i)
+                return i
+
+            def near():  # ваш уровень или на один выше или ниже
+                return max(1, min(10, self.tier + random.choice((-1, 0, 0, 1))))
+            squad = [pick(near()) for _ in range(4)]
             if CLASSES[cls]["kind"] != "a" and random.random() < 0.6:  # не больше одной арты в команде
-                tier = max(4, min(10, self.tier + random.choice((-1, 0, 0, 1))))
-                squad[random.randrange(4)] = random.choice(
-                    [i for i, c in enumerate(CLASSES) if c["tier"] == tier and not c["cat"] and c["kind"] == "a"])
+                squad[random.randrange(4)] = pick(max(4, near()), True)
             for i, c in enumerate(squad):
                 self.add_bot(0, SPAWN_A[i + 1], ally_color, c)
-            # у врага тот же набор машин, что и у вашей команды
+            # враги случайные; для честного боя совпадают только уровни и число арты
             for i, c in enumerate([cls] + squad):
-                self.add_bot(1, SPAWN_B[i], foe_color, c)
+                foe = pick(CLASSES[c]["tier"], CLASSES[c]["kind"] == "a")
+                self.add_bot(1, SPAWN_B[i], foe_color, foe)
         elif mode == "ffa":
             spots = [p for p in SPAWN_FFA if p != start]
             colors = [(188, 104, 78), (122, 96, 160), (80, 130, 190), (190, 170, 80),
