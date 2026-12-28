@@ -212,16 +212,15 @@ LINES = [
 
 # ещё два танка II уровня: чтобы все ветки не росли из одной машины
 SECOND_B = ["Т-26", "Pz. 35 (t)", "M2 Medium", "Medium Mk.III", "Hotchkiss H35", "Type 94", "Type 2597", "Strv m/38"]
-SECOND_C = ["Т-27", "Pz. I B", "T2 Light", "Carden Loyd", "Renault UE", "Type 92", "Vickers 6t", "L-60"]
 # артиллерия с III по X, по нациям
-ARTY = ["SU-5,SU-26,SU-8,S-51,SU-14-1,SU-14-2,Obj. 212,Obj. 261",
-        "Bison,Wespe,Pz.Sfl. IVb,Grille,Hummel,G.W. Panther,G.W. Tiger,G.W. E 100",
-        "T57 GMC,M7 Priest,M37,M41 HMC,M44,M12,M40,T92",
-        "Sexton I,Birch Gun,Bishop,Sexton II,Crusader 5.5,FV304,FV207,Conqueror GC",
-        "FT 75 BS,Lorraine 39L,AMX 105 AM,AMX 13 105 AM,AMX 13 F3,Lorr. 155 50,Lorr. 155 51,BC 155 58",
-        "Ho-Ni II,Ho-To,Ha-To,Ji-Ro,Type 74 SPH,Type 75 SPH,Type 99 SPH,Type 19",
-        "T-26G SPG,M7G,Type 54,Type 70,Type 83,PLZ-89,PLZ-45,PLZ-05",
-        "fm/43 SPG,Ikv 102,Semovente 105,Semovente 149,Bandkanon,Bkan 1C,Palmaria,FH77 Archer"]
+ARTY = ["SU-26,SU-8,S-51,SU-14-1,SU-14-2,Obj. 212,Obj. 261",
+        "Wespe,Pz.Sfl. IVb,Grille,Hummel,G.W. Panther,G.W. Tiger,G.W. E 100",
+        "M7 Priest,M37,M41 HMC,M44,M12,M40,T92",
+        "Birch Gun,Bishop,Sexton II,Crusader 5.5,FV304,FV207,Conqueror GC",
+        "Lorraine 39L,AMX 105 AM,AMX 13 105 AM,AMX 13 F3,Lorr. 155 50,Lorr. 155 51,BC 155 58",
+        "Ho-To,Ha-To,Ji-Ro,Type 74 SPH,Type 75 SPH,Type 99 SPH,Type 19",
+        "M7G,Type 54,Type 70,Type 83,PLZ-89,PLZ-45,PLZ-05",
+        "Ikv 102,Semovente 105,Semovente 149,Bandkanon,Bkan 1C,Palmaria,FH77 Archer"]
 # колёсные танки с VII по X: ветки у четырёх наций
 WHEELED = {4: "Hotchkiss EBR,Panhard EBR 75,Panhard EBR 90,Panhard EBR 105",
            1: "Sd.Kfz. 234,Luchs 8x8,Radpanzer 90,RKPz 90",
@@ -275,23 +274,25 @@ def build_tree():
         rows.append((second[0], second[1], nation, 2, "l", first[0], "g1"))
         light = [("%s_l%d" % (CODES[nation], n), x) for n, x in enumerate(LIGHT[nation].split(","))]
         destroyers = [("%s_t%d" % (CODES[nation], n), x) for n, x in enumerate(DESTROYERS[nation].split(","))]
-        # три танка II уровня, у каждого свои ветки
-        b, c = "%s_2b" % CODES[nation], "%s_2c" % CODES[nation]
+        # два танка II уровня, у каждого свои ветки
+        b = "%s_2b" % CODES[nation]
         rows.append((b, SECOND_B[nation], nation, 2, "l", first[0], "e1"))
-        rows.append((c, SECOND_C[nation], nation, 2, "l", first[0], "t1"))
         arty = [("%s_a%d" % (CODES[nation], n), x) for n, x in enumerate(ARTY[nation].split(","))]
         for kind, line, root, first_need in (("l", light, second[0], "t1"), ("m", medium, second[0], "g2"),
-                                             ("h", heavy, b, "g2"), ("t", destroyers, b, "r1"),
-                                             ("a", arty, c, "g2")):
+                                             ("h", heavy, b, "g2"), ("t", destroyers, b, "r1")):
             parent = root
             for n, (tid, name) in enumerate(line):
                 rows.append((tid, name, nation, 3 + n, kind, parent, "g2" if n else first_need))
                 parent = tid
-        if nation in WHEELED:  # колёсные отходят от лёгкого танка VI уровня
+        parent = destroyers[0][0]  # арта отходит от ветки ПТ-САУ и начинается с IV уровня
+        for n, (tid, name) in enumerate(arty):
+            rows.append((tid, name, nation, 4 + n, "a", parent, "g2" if n else "e1"))  # у ПТ III два продолжения
+            parent = tid
+        if nation in WHEELED:  # колёсные отходят от ветки лёгких танков и начинаются с VII уровня
             parent = light[3][0]
             for n, name in enumerate(WHEELED[nation].split(",")):
                 tid = "%s_w%d" % (CODES[nation], n)
-                rows.append((tid, name, nation, 7 + n, "w", parent, "g2"))
+                rows.append((tid, name, nation, 7 + n, "w", parent, "g2" if n else "e2"))  # у ЛТ VI два продолжения
                 parent = tid
     return rows
 
@@ -451,16 +452,22 @@ def all_modules(spec):
 
 
 # ряды дерева: лёгкие, средние, тяжёлые, ПТ, арта, колёсные и особые машины
-TREE_ROWS = {"l": 150, "m": 220, "h": 290, "t": 360, "a": 430, "w": 500, "x": 580,
-             "1": 255, "2a": 185, "2b": 325, "2c": 430}
+def tree_rows(nation):
+    """высота веток: колёсные стоят прямо под лёгкими, арта — прямо под ПТ-САУ"""
+    order = ["l", "w", "m", "h", "t", "a"] if nation in WHEELED else ["l", "m", "h", "t", "a"]
+    rows = {key: 150 + 70 * n for n, key in enumerate(order)}
+    rows["x"] = rows["a"] + 80
+    rows["2a"] = (rows["l"] + rows["m"]) // 2
+    rows["2b"] = (rows["h"] + rows["t"]) // 2
+    rows["1"] = (rows["2a"] + rows["2b"]) // 2
+    return rows
 
 
 def tree_row(c):
     if c["cat"]:
         return "x"
     if c["tier"] < 3:
-        return "1" if c["tier"] == 1 else "2" + ("b" if c["id"].endswith("_2b") else
-                                                 "c" if c["id"].endswith("_2c") else "a")
+        return "1" if c["tier"] == 1 else "2b" if c["id"].endswith("_2b") else "2a"
     return "w" if c.get("wheeled") else c["kind"]
 
 
@@ -2181,7 +2188,7 @@ class Battle:
         if mode in ("capture", "team", "revive"):
             squad = [self.match_class() for _ in range(4)]
             if CLASSES[cls]["kind"] != "a" and random.random() < 0.6:  # не больше одной арты в команде
-                tier = max(3, min(10, self.tier + random.choice((-1, 0, 0, 1))))
+                tier = max(4, min(10, self.tier + random.choice((-1, 0, 0, 1))))
                 squad[random.randrange(4)] = random.choice(
                     [i for i, c in enumerate(CLASSES) if c["tier"] == tier and not c["cat"] and c["kind"] == "a"])
             for i, c in enumerate(squad):
@@ -4947,7 +4954,7 @@ class Game:
     def open_tree(self, i):
         self.nation = CLASSES[i]["nation"]
         self.scroll = (CLASSES[i]["tier"] - 3) * 170.0
-        self.scroll_y = TREE_ROWS[tree_row(CLASSES[i])] - 290.0
+        self.scroll_y = tree_rows(self.nation)[tree_row(CLASSES[i])] - 290.0
         self.go("tree")
 
     def tree(self):
@@ -4955,7 +4962,7 @@ class Game:
         s.fill((34, 40, 34))
         self.scroll = clamp(self.scroll, 0, 10 * 170 - W + 10)
         left = 10 - int(self.scroll)
-        rows = TREE_ROWS
+        rows = tree_rows(self.nation)
         tiers = [c["tier"] for c in CLASSES if c["nation"] == self.nation and c["cat"]]
         bottom = rows["x"] + 64 + 70 * (max(tiers.count(t) for t in tiers) - 1)
         self.scroll_y = clamp(self.scroll_y, 0, bottom - 500)
