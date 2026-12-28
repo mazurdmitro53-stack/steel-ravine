@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""СТАЛЬНОЙ ОВРАГ 11.6: танковая аркада для Pydroid 3 (Android).
+"""СТАЛЬНОЙ ОВРАГ 11.7: танковая аркада для Pydroid 3 (Android).
 
 Запуск: установить pygame (Pip -> pygame), открыть этот файл и нажать Play.
 На компьютере: WASD - ехать, мышь - прицел и кнопки, пробел - огонь,
@@ -42,9 +42,10 @@ CHUNK_PX = CHUNK * TILE
 KEY = (255, 0, 255)  # прозрачный цвет картинок танков
 GUN_ARC = 0.22  # на сколько радиан ходит орудие ПТ-САУ в каждую сторону
 
-EMPTY, ROCK, CRATE, BUSH, WATER, ICE = range(6)
-SOLID = (ROCK, CRATE, WATER)
-WALLS = (ROCK, CRATE)
+EMPTY, ROCK, CRATE, BUSH, WATER, ICE, HOUSE, ROAD = range(8)
+SOLID = (ROCK, CRATE, WATER, HOUSE)
+WALLS = (ROCK, CRATE, HOUSE)
+LINEUP_TIME, COUNTDOWN = 10.0, 5.0  # перед боем: составы команд, потом отсчёт
 
 NATIONS = [("СССР", (92, 128, 78)), ("Германия", (140, 134, 112)), ("США", (110, 116, 66)),
            ("Британия", (120, 112, 70)), ("Франция", (86, 108, 140)), ("Япония", (158, 140, 90)),
@@ -773,7 +774,18 @@ MAPS = [
          gen=((ROCK, 13, 3), (CRATE, 7, 3), (BUSH, 12, 5), (ICE, 7, 12))),
     dict(name="Руины", ground=(120, 116, 108), rock=(150, 110, 92), leaf=((78, 92, 52), (96, 108, 60), (118, 126, 70)),
          gen=((ROCK, 20, 5), (CRATE, 18, 3), (BUSH, 6, 3))),
+    dict(name="Лес", ground=(96, 116, 68), rock=(112, 112, 100), leaf=((34, 72, 34), (48, 92, 42), (70, 108, 46)),
+         gen=((ROCK, 7, 3), (CRATE, 3, 2), (BUSH, 16, 7), (WATER, 1, 6)),
+         features=("forest", "forest", "forest", "lake", "ridge", "river")),
+    dict(name="Болото", ground=(104, 108, 76), rock=(108, 116, 104), leaf=((74, 96, 46), (98, 118, 54), (134, 138, 70)),
+         gen=((ROCK, 6, 3), (CRATE, 4, 2), (BUSH, 14, 6), (WATER, 7, 8)),
+         features=("lake", "lake", "lake", "forest", "village", "river")),
+    dict(name="Городок", ground=(138, 134, 118), rock=(134, 126, 116), leaf=((62, 96, 46), (82, 112, 52), (104, 128, 60)),
+         gen=((ROCK, 4, 2), (CRATE, 9, 3), (BUSH, 8, 4)),
+         features=("village", "village", "village", "village", "ridge", "forest")),
 ]
+# крупные детали карты: на каждый бой берётся случайный набор из списка темы
+FEATURES = ("village", "ridge", "forest", "lake", "river")
 # ключ, название, описание, награда, проверка
 AWARDS = [
     ("first", "Боевое крещение", "Уничтожьте первый танк", 50, lambda s: s["kills"] >= 1),
@@ -802,7 +814,7 @@ if _private and "P4A_BOOTSTRAP" in os.environ:
 SAVE = os.path.join(FOLDER, "ovrag_save.json")  # сохранение прошлых версий
 ACCOUNTS_FILE = os.path.join(FOLDER, "ovrag_accounts.json")
 ACCOUNTS = None
-VERSION = "11.6"  # после обновления игра один раз просит войти заново
+VERSION = "11.7"  # после обновления игра один раз просит войти заново
 
 
 class CloudError(Exception):
@@ -1568,6 +1580,67 @@ def reachable(grid, start):
     return seen
 
 
+def add_features(g, put, theme, density):
+    """деревни, гряды скал, леса, озёра, река с бродами и дороги (всё зеркально для обеих команд)"""
+    pool = list(theme.get("features", FEATURES))
+    random.shuffle(pool)
+    chosen = pool[:max(2, int(5 * density))]
+    half = ROWS // 2
+    if "river" in chosen:  # река поперёк карты, через неё несколько бродов
+        phase, amp = random.uniform(2.0, 4.5), random.randint(3, 6)
+        fords = [random.randrange(8, 20), random.randrange(26, 38), COLS // 2 - 1]
+        for c in range(1, COLS // 2):
+            r = half - 1 + int(round(amp * math.sin((c - COLS / 2) / COLS * math.tau * phase / 2)))
+            ford = any(f <= c < f + 4 for f in fords)
+            for dr in (0, 1):
+                put(c, r + dr, ROAD if ford else WATER)
+    for name in chosen:
+        for _ in range({"village": 3, "ridge": 3, "forest": 3, "lake": 2, "river": 0}[name]):
+            c, r = random.randrange(8, COLS - 8), random.randrange(6, half - 3)
+            if name == "village":
+                for bx in range(-1, 2):
+                    for by in range(-1, 2):
+                        if random.random() < 0.55:
+                            x, y = c + bx * 5 + random.randint(0, 1), r + by * 4
+                            w, h = random.randint(2, 3), 2
+                            for dx in range(w):
+                                for dy in range(h):
+                                    put(x + dx, y + dy, HOUSE)
+                            if random.random() < 0.5:
+                                put(x + w, y + random.randrange(h), CRATE)
+            elif name == "ridge":
+                dc, dr = random.choice(((1, 0), (0, 1), (1, 1), (1, -1)))
+                length = random.randint(9, 15)
+                gap = random.randrange(3, length - 3)
+                for i in range(length):
+                    if not gap <= i < gap + 3:  # проход в гряде
+                        put(c + dc * i, r + dr * i, ROCK)
+                        if dc and dr:
+                            put(c + dc * i + 1, r + dr * i, ROCK)
+            else:
+                rx, ry = random.randint(3, 7), random.randint(2, 5)
+                if name == "lake":
+                    rx, ry = max(2, rx - 2), max(2, ry - 1)
+                water = ICE if any(k == ICE for k, _, _ in theme["gen"]) else WATER
+                for dx in range(-rx, rx + 1):
+                    for dy in range(-ry, ry + 1):
+                        far = (dx / rx) ** 2 + (dy / ry) ** 2 + random.uniform(-0.15, 0.15)
+                        if far <= 1:
+                            if name == "lake":
+                                put(c + dx, r + dy, water)
+                            elif random.random() < 0.7:
+                                put(c + dx, r + dy, BUSH)
+    # две извилистые дороги: идут по земле, речку пересекают только по бродам
+    for _ in range(2):
+        r = random.randrange(8, half - 4)
+        for c in range(1, COLS - 1):
+            if random.random() < 0.22:
+                r = max(3, min(half - 2, r + random.choice((-1, 1))))
+            for dr in (0, 1):
+                if g[r + dr][c] in (EMPTY, BUSH):
+                    put(c, r + dr, ROAD)
+
+
 def make_map(theme, density=1.0):
     spawns = SPAWN_A + SPAWN_B + SPAWN_FFA
     while True:
@@ -1587,6 +1660,7 @@ def make_map(theme, density=1.0):
                         c += random.choice((-1, 1))
                     else:
                         r += random.choice((-1, 1))
+        add_features(g, put, theme, density)
         for c, r in spawns:
             for dc in (-1, 0, 1):
                 for dr in (-1, 0, 1):
@@ -1599,7 +1673,7 @@ def make_map(theme, density=1.0):
             g[0][c] = g[ROWS - 1][c] = ROCK
         for r in range(ROWS):
             g[r][0] = g[r][COLS - 1] = ROCK
-        g[ROWS // 2][COLS // 2] = EMPTY
+        put(COLS // 2, ROWS // 2, EMPTY)
         open_cells = reachable(g, (COLS // 2, ROWS // 2))
         if all(s in open_cells for s in spawns):
             # замкнутые карманы засыпаются камнем, чтобы боты не искали туда путь
@@ -1624,6 +1698,27 @@ def draw_tile(surf, grid, c, r, theme, left=0, top=0):
         pygame.draw.rect(surf, theme["rock"], (x + 3, y + 2, TILE - 7, TILE - 12), border_radius=14)
         pygame.draw.line(surf, shade(theme["rock"], 0.8), (x + 12, y + rnd.randint(14, 40)),
                          (x + 42, y + rnd.randint(14, 40)), 3)
+    elif t == HOUSE:
+        roof = ((156, 82, 62), (98, 104, 122), (130, 100, 66))[((c // 5) + (r // 4)) % 3]
+        surf.fill(shade(roof, 0.55), (x, y, TILE, TILE))
+        # край крыши только там, где дом кончается
+        left = 0 if grid[r][c - 1] == HOUSE else 5
+        right = 0 if grid[r][c + 1] == HOUSE else 5
+        top = 0 if grid[r - 1][c] == HOUSE else 5
+        bottom = 0 if grid[r + 1][c] == HOUSE else 9
+        surf.fill(roof, (x + left, y + top, TILE - left - right, TILE - top - bottom))
+        for line in range(12, TILE - 8, 12):
+            pygame.draw.line(surf, shade(roof, 0.82), (x + left, y + line), (x + TILE - right - 1, y + line), 2)
+        if not top and bottom:
+            pygame.draw.line(surf, shade(roof, 1.3), (x + left, y + 2), (x + TILE - right - 1, y + 2), 4)
+        if (c + r) % 3 == 0:
+            surf.fill((66, 56, 52), (x + 22, y + 14, 12, 14))  # труба
+    elif t == ROAD:
+        dirt = shade(theme["ground"], 0.78)
+        surf.fill(dirt, (x, y, TILE, TILE))
+        for _ in range(7):
+            pygame.draw.circle(surf, shade(dirt, rnd.uniform(0.85, 1.18)),
+                               (x + rnd.randint(4, 55), y + rnd.randint(4, 55)), rnd.randint(2, 3))
     elif t == CRATE:
         pygame.draw.rect(surf, (96, 66, 38), (x + 3, y + 3, TILE - 6, TILE - 6))
         pygame.draw.rect(surf, (164, 120, 70), (x + 7, y + 7, TILE - 14, TILE - 14))
@@ -2030,6 +2125,7 @@ class Battle:
         self.score = {}
         self.wave = 0
         self.wave_wait = 2.0
+        self.intro, self.lineup_art = 0.0, {}
         self.time = {"capture": 540, "team": 540, "ffa": 540, "waves": 960, "boss": 480, "revive": 480}[mode]
         self.vis_timer = 0.0
         self.shake = 0.0
@@ -2065,7 +2161,8 @@ class Battle:
             self.game.audio.play(name, vol)
 
     def match_class(self, tier=None):
-        tier = tier or self.tier
+        """соперники и союзники: половина вашего уровня, остальные на один выше или ниже"""
+        tier = tier or max(1, min(10, self.tier + random.choice((-1, 0, 0, 1))))
         return random.choice([i for i, c in enumerate(CLASSES) if c["tier"] == tier and not c["cat"]])
 
     def add_bot(self, team, spot, color, cls=None):
@@ -2105,7 +2202,8 @@ class Battle:
 
     def mini_cell(self, c, r):
         cols = {EMPTY: shade(self.theme["ground"], 0.75), ROCK: self.theme["rock"], CRATE: (164, 120, 70),
-                BUSH: self.theme["leaf"][1], WATER: (66, 112, 142), ICE: (166, 206, 228)}
+                BUSH: self.theme["leaf"][1], WATER: (66, 112, 142), ICE: (166, 206, 228),
+                HOUSE: (156, 82, 62), ROAD: shade(self.theme["ground"], 1.15)}
         self.minimap.fill(cols[self.grid[r][c]], (c * MINI, r * MINI, MINI, MINI))
 
     def redraw_minimap(self):
@@ -2156,7 +2254,7 @@ class Battle:
 
     # -- стрельба и урон
     def fire(self, t):
-        if not t.alive or t.cool > 0 or t.queue:
+        if self.intro > 0 or not t.alive or t.cool > 0 or t.queue:
             return
         if t.state["gun"] == 2:
             if t.player:
@@ -2198,7 +2296,7 @@ class Battle:
             self.stats["shots"] += 1
         a = t.turret + random.uniform(-t.spread(), t.spread())
         mx, my = t.x + math.cos(a) * t.r * 1.7, t.y + math.sin(a) * t.r * 1.7
-        if self.tile_at(mx, my) == ROCK:
+        if self.tile_at(mx, my) in (ROCK, HOUSE):
             mx, my = t.x, t.y
         speed = (700 if t.spec.get("splash") else 900) * (1 + t.perk("shellspeed"))
         splash = t.spec.get("splash", 0) + t.perk("shrapnel")
@@ -3956,6 +4054,14 @@ FPS %d  расчёты %d  рисование %d  экран %d мс  %s~FPS %d 
 Нет связи с интернетом~No internet connection~Немає зв'язку з інтернетом~Keine Internetverbindung~Pas de connexion internet~Sin conexión a internet~Sem conexão com a internet~Brak połączenia z internetem
 Для регистрации нужен интернет~Registration needs internet~Для реєстрації потрібен інтернет~Registrierung braucht Internet~Internet requis pour s'inscrire~El registro necesita internet~O registro precisa de internet~Rejestracja wymaga internetu
 Нет связи с интернетом (%s)~No internet connection (%s)~Немає зв'язку з інтернетом (%s)~Keine Internetverbindung (%s)~Pas de connexion internet (%s)~Sin conexión a internet (%s)~Sem conexão com a internet (%s)~Brak połączenia z internetem (%s)
+Лес~Forest~Ліс~Wald~Forêt~Bosque~Floresta~Las
+Болото~Swamp~Болото~Sumpf~Marais~Pantano~Pântano~Bagno
+Городок~Town~Містечко~Städtchen~Bourg~Pueblo~Vila~Miasteczko
+Бой начнётся через %d с~Battle starts in %d s~Бій почнеться через %d с~Gefecht beginnt in %d s~Début du combat dans %d s~La batalla empieza en %d s~A batalha começa em %d s~Bitwa za %d s
+Ваша команда~Your team~Ваша команда~Dein Team~Votre équipe~Tu equipo~Sua equipe~Twoja drużyna
+Команда противника~Enemy team~Команда противника~Gegnerteam~Équipe ennemie~Equipo enemigo~Equipe inimiga~Drużyna przeciwnika
+Противники~Opponents~Суперники~Gegner~Adversaires~Rivales~Adversários~Przeciwnicy
+Враги идут волнами~Enemies arrive in waves~Вороги йдуть хвилями~Gegner kommen in Wellen~Les ennemis arrivent par vagues~Los enemigos llegan en oleadas~Os inimigos chegam em ondas~Wrogowie nadchodzą falami
 Подождите...~Please wait...~Зачекайте...~Bitte warten...~Patientez...~Espera...~Aguarde...~Czekaj...
 Аккаунт сохраняется в интернете. Не берите пароль от почты или соцсетей.~Your account is saved online. Don't reuse your email or social media password.~Акаунт зберігається в інтернеті. Не беріть пароль від пошти чи соцмереж.~Dein Konto wird online gespeichert. Nutze nicht dein E-Mail- oder Social-Passwort.~Compte sauvegardé en ligne. N'utilisez pas le mot de passe de votre e-mail ou réseau social.~Tu cuenta se guarda en línea. No uses la contraseña de tu correo o redes sociales.~Sua conta é salva online. Não use a senha do e-mail ou das redes sociais.~Konto jest zapisywane online. Nie używaj hasła do poczty ani mediów społecznościowych.
 барабан~autoloader~барабан~Trommel~barillet~cargador~tambor~magazynek
@@ -4209,6 +4315,8 @@ class Game:
             return
         x, y = pos
         b = self.battle
+        if b.intro > 0:  # бой ещё не начался
+            return
         for role, (bx, by), rad in BUTTONS:
             if math.hypot(x - bx, y - by) < rad and not (role == "skill" and b.mode != "revive"):
                 f["role"] = role
@@ -4300,7 +4408,7 @@ class Game:
                         self.erase()
                     elif e.key == pygame.K_RETURN:
                         self.submit()
-                elif self.state == "battle":
+                elif self.state == "battle" and self.battle.intro <= 0:
                     b = self.battle
                     if e.key == pygame.K_SPACE:
                         self.shoot()
@@ -5361,6 +5469,7 @@ class Game:
         self.draw_loading()
         self.rot_cache.clear()
         self.battle = Battle(self, mode, random.randrange(len(MAPS)), 1)
+        self.battle.intro = LINEUP_TIME + COUNTDOWN
         self.last_start = mode
         self.aimed = -99.0
         self.go("battle")
@@ -5434,6 +5543,61 @@ class Game:
         if b.extra != "ration":
             self.round_button(EXTRA_AT, 40, (150, 110, 170), b.extra_cool <= 0, 1 - b.extra_cool / 45,
                               EXTRAS[b.extra][2], None if b.extra_cool <= 0 else "%d" % math.ceil(b.extra_cool))
+
+    def intro_frame(self, dt):
+        """составы команд, потом отсчёт; бой и его таймер в это время стоят"""
+        b, s = self.battle, self.canvas
+        b.intro -= dt
+        self.fingers.clear()
+        self.audio.drive(None)
+        if b.intro > COUNTDOWN:
+            self.lineup(b)
+        else:
+            b.draw(s, dt)
+            number = str(max(1, math.ceil(b.intro)))
+            s.blit(self.disc(80, (30, 36, 30), 200), (W // 2 - 80, H // 2 - 190))
+            self.text(s, number, 130, (W / 2, H / 2 - 106), (240, 214, 90))
+        if b.intro <= 0:
+            b.msg_time = 4.0
+        return "battle"
+
+    def lineup(self, b):
+        s = self.canvas
+        s.fill((30, 36, 32))
+        mine = [t for t in b.tanks if t.team == b.player.team]
+        foes = [t for t in b.tanks if t.team != b.player.team]
+        self.text(s, b.theme["name"], 46, (W / 2, 30), (240, 214, 90))
+        self.text(s, "Бой начнётся через %d с" % math.ceil(b.intro - COUNTDOWN), 26, (W / 2, H - 22))
+        solo = b.mode == "ffa"
+        for side, (title, team, color) in enumerate((("Вы" if solo else "Ваша команда", mine, b.ally_color),
+                                                     ("Противники" if solo else "Команда противника", foes,
+                                                      b.foe_color))):
+            left = 20 + side * 480
+            self.text(s, title, 30, (left + 220, 66), shade(color, 1.35), maxw=440)
+            if not team:
+                self.text(s, "Враги идут волнами", 26, (left + 220, 130), (200, 204, 196), maxw=440)
+            step = min(78, 410 // max(1, len(team)))
+            for n, t in enumerate(team):
+                top = 88 + n * step
+                pygame.draw.rect(s, (66, 76, 52) if t.player else (44, 52, 46), (left, top, 440, step - 6),
+                                 border_radius=8)
+                key = (t.cls, t.color, step)
+                art = b.lineup_art.get(key)
+                if art is None:
+                    hull, tur = self.base_sprite(t.cls, t.color, t.marks)
+                    both = hull.copy()
+                    both.blit(tur, (0, 0))
+                    both = both.subsurface(both.get_bounding_rect())
+                    zoom = min(96 / both.get_width(), (step - 10) / both.get_height())
+                    art = b.lineup_art[key] = pygame.transform.rotozoom(both, 0, zoom)
+                mid = top + (step - 6) // 2
+                s.blit(art, art.get_rect(center=(left + 58, mid)))
+                tier = 0 if t.spec is BOSS else t.spec["tier"]
+                self.text(s, ROMAN[tier] if tier else "★", 28, (left + 134, mid), (240, 214, 90))
+                name = t.spec["name"] if tier else "КОЛОСС"
+                self.text(s, name, 28, (left + 168, mid), anchor="midleft", maxw=170)
+                self.text(s, "Вы" if t.player else SHORT.get(t.spec.get("kind"), "") if tier else "", 24, (left + 424, mid),
+                          (240, 214, 90) if t.player else (180, 190, 176), "midright", maxw=80)
 
     def results(self, b):
         """меню после боя: исход, ваши действия, награды и отметка"""
@@ -5594,6 +5758,8 @@ class Game:
                 store_save()
 
     def battle_frame(self, dt):
+        if self.battle.intro > 0:
+            return self.intro_frame(dt)
         b = self.battle
         move, aim = self.controls()
         t0 = time.perf_counter()
