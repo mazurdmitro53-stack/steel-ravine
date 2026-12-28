@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""СТАЛЬНОЙ ОВРАГ 11.8: танковая аркада для Pydroid 3 (Android).
+"""СТАЛЬНОЙ ОВРАГ 11.9: танковая аркада для Pydroid 3 (Android).
 
 Запуск: установить pygame (Pip -> pygame), открыть этот файл и нажать Play.
 На компьютере: WASD - ехать, мышь - прицел и кнопки, пробел - огонь,
@@ -53,7 +53,8 @@ NATIONS = [("СССР", (92, 128, 78)), ("Германия", (140, 134, 112)), (
 ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
 KINDS = {"l": "лёгкий танк", "m": "средний танк", "h": "тяжёлый танк", "t": "ПТ-САУ", "a": "артиллерия"}
 SHORT = {"l": "ЛТ", "m": "СТ", "h": "ТТ", "t": "ПТ", "a": "Арта"}
-HP_SCALE = 1.8  # прочности много, чтобы бои длились несколько минут
+HP_SCALE = 1.0  # общий множитель прочности
+DMG_SCALE = 1.0  # общий множитель урона и целей по урону
 # опыт на изучение и цена танка по уровням
 TIER_XP = [0, 0, 250, 600, 1400, 3000, 6000, 11000, 18000, 28000, 40000]
 TIER_PRICE = [0, 0, 1200, 3500, 8000, 16000, 30000, 50000, 80000, 120000, 180000]
@@ -335,9 +336,9 @@ def make_spec(tid, name, nation, tier, kind, parent, need):
     else:
         hp, tturn = hp * 1.04, tturn * 1.15
     tune = BALANCE_KIND[kind] * BALANCE_NATION[nation]
-    hp, dmg = hp * tune * HP_SCALE, dmg * tune
+    hp, dmg = hp * tune * HP_SCALE, dmg * tune * DMG_SCALE
     spec = dict(id=tid, name=name, nation=nation, tier=tier, kind=kind, parent=parent, need=need, role=KINDS[kind],
-                short=SHORT[kind], hp=hp * k, dmg=dmg * k, speed=speed, reload=reload, turn=turn, tturn=tturn,
+                short=SHORT[kind], hp=400 + 60 * (tier - 4) if kind == "a" else hp * k, dmg=dmg * k, speed=speed, reload=reload, turn=turn, tturn=tturn,
                 view=view, r=int(r), armor=(front, side, rear))
     if wheeled:
         spec.update(wheeled=True, role="колёсный танк", short="КТ", speed=speed * 1.42, turn=turn * 0.85,
@@ -385,7 +386,7 @@ DRUMS = {
 
 def shell_load(dmg, kind):
     """секунды на заряжание одного снаряда: чем мощнее, тем тяжелее и дольше"""
-    return 0.08 * dmg ** 0.65 * {"l": 0.92, "m": 0.96, "h": 1.08, "t": 1.0}[kind]
+    return 0.08 * (dmg / DMG_SCALE) ** 0.65 * {"l": 0.92, "m": 0.96, "h": 1.08, "t": 1.0}[kind]
 
 
 for _c in CLASSES:
@@ -405,7 +406,7 @@ for _c in CLASSES:
         _c["reload"] = BIG_GUNS[_c["name"]][1]
 BY_ID = {c["id"]: i for i, c in enumerate(CLASSES)}
 BOSS = dict(cat="", id="boss", name="Колосс", nation=0, tier=4, kind="h", role="босс", short="", hp=6500 * HP_SCALE, speed=74, turn=1.2,
-            tturn=1.7, dmg=270, reload=4.2, view=900, r=46, armor=(0.6, 0.85, 1.3), burst=2, splash=60,)
+            tturn=1.7, dmg=270 * DMG_SCALE, reload=4.2, view=900, r=46, armor=(0.6, 0.85, 1.3), burst=2, splash=60,)
 ALL = CLASSES + [BOSS]
 
 
@@ -484,7 +485,7 @@ def is_elite(save, tid):
 def mark_damage(tier, mode):
     """урон (свой + по засвету), равный 100% для отметки; None: режим не считается"""
     factor = {"capture": 1.0, "team": 1.8, "ffa": 1.4, "revive": 2.0}.get(mode)
-    return factor and 700 * (1 + 0.34 * (tier - 1)) * 4.5 * factor
+    return factor and 700 * DMG_SCALE * (1 + 0.34 * (tier - 1)) * 4.5 * factor
 
 
 MARK_LEVELS = (65, 75, 95)
@@ -890,7 +891,7 @@ if _private and "P4A_BOOTSTRAP" in os.environ:
 SAVE = os.path.join(FOLDER, "ovrag_save.json")  # сохранение прошлых версий
 ACCOUNTS_FILE = os.path.join(FOLDER, "ovrag_accounts.json")
 ACCOUNTS = None
-VERSION = "11.8"  # после обновления игра один раз просит войти заново
+VERSION = "11.9"  # после обновления игра один раз просит войти заново
 
 
 class CloudError(Exception):
@@ -2108,6 +2109,7 @@ class Tank:
         self.by_player = 0.0
         self.ghost = None
         self.react, self.strafe, self.cover = 0.5, random.choice((-1, 1)), None
+        self.shelled, self.notice_lag = 0.0, random.uniform(0.3, 0.9)
         self.lane, self.wp, self.hold = None, 0, 2
         self.fired = 0.0
         self.queue = 0
@@ -2230,7 +2232,8 @@ class Battle:
         self.wave = 0
         self.wave_wait = 2.0
         self.intro, self.lineup_art = 0.0, {}
-        self.lobs, self.arty_map, self.arty_aim, self.map_image = [], False, None, None
+        self.lobs, self.arty_map, self.arty_aim = [], False, None
+        self.trails, self.small_chunks = [], {}
         self.time = {"capture": 540, "team": 540, "ffa": 540, "waves": 960, "boss": 480, "revive": 480}[mode]
         self.full_time = self.time
         self.vis_timer = 0.0
@@ -2404,8 +2407,7 @@ class Battle:
         flight = 1.3 + d / 1800
         self.lobs.append([x, y, flight, flight, t, dmg, blast, t.x, t.y])
         a = math.atan2(y - t.y, x - t.x)
-        if not t.fixed:
-            t.turret = a
+        t.turret = t.angle = a  # орудие смотрит туда, куда стреляет
         self.burst(t.x + math.cos(t.angle) * t.r, t.y + math.sin(t.angle) * t.r, 14, (255, 214, 120), 200, 0.35)
         self.sound("boom", self.volume_at(t.x, t.y) * 0.8)
         if t.team != self.player.team and math.hypot(x - self.player.x, y - self.player.y) < blast + 120:
@@ -2420,6 +2422,7 @@ class Battle:
                 keep.append(lob)
                 continue
             x, y, _, _, src, dmg, blast = lob[:7]
+            self.trails.append([lob[7], lob[8], x, y, 1.2, src.team])
             self.burst(x, y, 30, (255, 150, 50), blast * 2.4, 0.5)
             self.burst(x, y, 16, (80, 74, 66), blast, 0.9)
             self.sound("boom", self.volume_at(x, y))
@@ -2431,6 +2434,8 @@ class Battle:
                             self.stats["hits"] += 1
                             self.stats["pens"] += 1
                         self.hurt(t, dmg * (1 - 0.7 * d / blast) * random.uniform(0.85, 1.15), src, "взрыв")
+                        if not t.player:  # попали под арту: меняем место
+                            t.shelled, t.cover, t.think = 5.0, None, 0.0
                         self.crit(t, "side", src, 0.5 if d == 0 else 0.2)
             for r in range(int((y - blast) // TILE), int((y + blast) // TILE) + 1):
                 for c in range(int((x - blast) // TILE), int((x + blast) // TILE) + 1):
@@ -2440,18 +2445,37 @@ class Battle:
         self.lobs = keep
 
     def open_arty_map(self):
-        """карта прицеливания для игрока на артиллерии"""
+        """прицел артиллерии: вид на поле боя сверху"""
         p = self.player
         if not p.alive or self.intro > 0:
             return
-        self.arty_map, self.map_image = True, None
+        self.arty_map = True
         seen = [e for e in self.tanks if e.team != p.team and e.alive and self.sees(p.team, e)
                 and math.hypot(e.x - p.x, e.y - p.y) <= p.spec["range"]]
         if seen:  # прицел сразу на ближайшем замеченном враге
             e = min(seen, key=lambda e: math.hypot(e.x - p.x, e.y - p.y))
             self.arty_aim = (e.x, e.y)
         elif not self.arty_aim:
-            self.arty_aim = CENTER
+            d = math.hypot(CENTER[0] - p.x, CENTER[1] - p.y) or 1
+            k = min(1.0, p.spec["range"] / d)
+            self.arty_aim = (p.x + (CENTER[0] - p.x) * k, p.y + (CENTER[1] - p.y) * k)
+
+    def set_aim(self, x, y):
+        """переносит прицел, не дальше дальности орудия и краёв карты"""
+        p = self.player
+        x, y = clamp(x, 0, WW), clamp(y, 0, WH)
+        d = math.hypot(x - p.x, y - p.y)
+        if d > p.spec["range"]:
+            x, y = p.x + (x - p.x) * p.spec["range"] / d, p.y + (y - p.y) * p.spec["range"] / d
+        self.arty_aim = (x, y)
+
+    def turn_gun(self, t, x, y, dt):
+        """арта доворачивает корпус с орудием на точку прицела"""
+        want = math.atan2(y - t.y, x - t.x)
+        diff = angdiff(want, t.angle)
+        t.angle += math.copysign(min(abs(diff), t.turn * 1.6 * t.mobility()[1] * dt), diff)
+        t.turret = t.angle
+        return abs(angdiff(want, t.angle))
 
     def fire(self, t):
         if self.intro > 0 or not t.alive or t.cool > 0 or t.queue or t.spec["kind"] == "a":
@@ -2857,6 +2881,7 @@ class Battle:
         img = self.chunks.get((c // CHUNK, r // CHUNK))
         if img is not None:
             draw_tile(img, self.grid, c, r, self.theme, c // CHUNK * CHUNK_PX, r // CHUNK * CHUNK_PX)
+        self.small_chunks.pop((c // CHUNK, r // CHUNK), None)
         self.mini_cell(c, r)
         self.burst(*tile_center(c, r), 14, (164, 120, 70), 170, 0.6)
 
@@ -3033,6 +3058,9 @@ class Battle:
         return min(seen, key=score)
 
     def choose_goal(self, t):
+        if t.shelled > 0:  # арта пристрелялась: отъезжаем в сторону
+            t.goal = self.open_spot(t.x, t.y, 420)
+            return
         foes = [e for e in self.tanks if e.team != t.team and e.alive and self.sees(t.team, e)]
         target = self.pick_target(t, foes)
         if target and target is not t.target:
@@ -3090,6 +3118,15 @@ class Battle:
             x, y = self.lane_point(t)
             t.goal = self.open_spot(x, y, 220)
 
+    def incoming(self, t):
+        """точка, куда летит вражеский снаряд арты рядом с танком; замечают не мгновенно"""
+        if t.spec is BOSS:
+            return None
+        for x, y, eta, total, src, dmg, blast, *_ in self.lobs:
+            if src.team != t.team and total - eta > t.notice_lag and math.hypot(t.x - x, t.y - y) < blast + t.r + 70:
+                return x, y
+        return None
+
     def arty_bot(self, t, dt):
         foes = [e for e in self.tanks if e.team != t.team and e.alive and self.sees(t.team, e)
                 and math.hypot(e.x - t.x, e.y - t.y) <= t.spec["range"]]
@@ -3097,6 +3134,8 @@ class Battle:
             t.react -= dt
             if t.react <= 0:
                 e = min(foes, key=lambda e: e.hp / e.maxhp * 600 + abs(e.v) * 3 + random.uniform(0, 500))
+                if not t.driving and self.turn_gun(t, e.x, e.y, dt) > 0.15:
+                    return  # сначала навести орудие
                 lead = (1.3 + math.hypot(e.x - t.x, e.y - t.y) / 1800) * random.uniform(0.2, 0.9)
                 self.fire_arty(t, e.x + math.cos(e.angle) * e.v * lead + random.gauss(0, 55),
                                e.y + math.sin(e.angle) * e.v * lead + random.gauss(0, 55))
@@ -3148,6 +3187,16 @@ class Battle:
                 t.path.pop(0)
             elif d > 0:
                 dx, dy = (px - t.x) / d, (py - t.y) / d
+        danger = self.incoming(t)
+        if danger:  # снаряд арты в воздухе: уезжаем из круга
+            ux, uy = t.x - danger[0], t.y - danger[1]
+            d = math.hypot(ux, uy)
+            if d < 30:
+                ux, uy, d = math.cos(t.angle), math.sin(t.angle), 1.0
+            dx, dy = ux / d, uy / d
+            t.cover = None
+        if t.shelled > 0:
+            t.shelled -= dt
         if (dx or dy) and t.spec is not BOSS:  # не жмёмся друг к другу
             for o in self.tanks:
                 if o is not t and o.alive and o.team == t.team:
@@ -3313,8 +3362,8 @@ class Battle:
         win = result == "win"
         p, save = self.player, self.save
         boost = 1.5 if win else 1.0
-        xp = 80 + p.dealt * 0.25 + p.kills * 60
-        silver = 300 + p.dealt * 0.4 + p.kills * 150 + (400 if win else 0)
+        xp = 80 + p.dealt / DMG_SCALE * 0.25 + p.kills * 60
+        silver = 300 + p.dealt / DMG_SCALE * 0.4 + p.kills * 150 + (400 if win else 0)
         if self.mode == "waves":
             xp += self.wave * 45
             silver += self.wave * 120
@@ -3461,6 +3510,8 @@ class Battle:
             self.vis_timer = 0.25
             self.update_visibility()
         if p.alive and p.player:  # после выхода из боя танком управляет бот
+            if self.arty_map:  # пока целимся, арта стоит
+                move, aim = (0.0, 0.0), None
             self.move(p, move[0], move[1], dt)
             if aim is not None:
                 self.pending = None
@@ -3483,13 +3534,116 @@ class Battle:
         self.update_shells(dt)
         if self.lobs:
             self.update_lobs(dt)
+        for tr in self.trails:
+            tr[4] -= dt
+        self.trails = [tr for tr in self.trails if tr[4] > 0]
         if not p.alive:
             self.arty_map = False
+        elif self.arty_map and p.player:
+            self.turn_gun(p, *self.arty_aim, dt)
         self.check_end(dt)
 
     # -- отрисовка
+    def draw_shelling(self, surf, at, z):
+        """круги падения, снаряды арты и их трассеры; at переводит мир в экран, z — масштаб"""
+        line, circle = pygame.draw.line, pygame.draw.circle
+
+        def arc(fx, fy, x, y, k):
+            px, py = at(fx + (x - fx) * k, fy + (y - fy) * k)
+            return int(px), int(py - math.sin(k * math.pi) * 180 * z)
+
+        def trail(fx, fy, x, y, start, end, color, width):
+            prev = arc(fx, fy, x, y, start)
+            for n in range(1, 13):
+                cur = arc(fx, fy, x, y, start + (end - start) * n / 12)
+                line(surf, color, prev, cur, width)
+                prev = cur
+
+        for fx, fy, x, y, life, team in self.trails:  # след тает после взрыва
+            c = int(90 + 120 * min(1, life))
+            trail(fx, fy, x, y, max(0, 1 - life / 1.2), 1.0, (c, c // 2 + 40, 40), 2)
+        for x, y, eta, total, src, dmg, blast, fx, fy in self.lobs:
+            done = 1 - max(0, eta) / total
+            own = src.team == self.player.team
+            color = (255, 225, 90) if own else (255, 70, 50)  # свой жёлтый, чужой красный
+            mx, my = at(x, y)
+            circle(surf, color, (int(mx), int(my)), max(3, int(blast * z)), 3)
+            circle(surf, color, (int(mx), int(my)), max(3, int(blast * done * z)), 1)
+            trail(fx, fy, x, y, 0.0, done, (255, 180, 60) if own else (235, 90, 60), 2)
+            trail(fx, fy, x, y, max(0, done - 0.18), done, (255, 245, 190), 5)
+            b = arc(fx, fy, x, y, done)
+            circle(surf, (40, 40, 40), b, 7)
+            circle(surf, (255, 210, 110), b, 4)
+
+    def draw_sight(self, surf):
+        """артиллерийский прицел: поле боя сверху в уменьшенном виде"""
+        p, game, z = self.player, self.game, SIGHT_ZOOM
+        vw, vh = int(W / z), int(H / z)
+        ax, ay = self.arty_aim
+        ox, oy = int(clamp(ax - vw / 2, 0, WW - vw)), int(clamp(ay - vh / 2, 0, WH - vh))
+        self.origin = (ox, oy)
+        size = int(CHUNK_PX * z)
+        surf.fill((24, 28, 26))
+        for cy in range(oy // CHUNK_PX, min((ROWS - 1) // CHUNK, (oy + vh) // CHUNK_PX) + 1):
+            for cx in range(ox // CHUNK_PX, min((COLS - 1) // CHUNK, (ox + vw) // CHUNK_PX) + 1):
+                img = self.small_chunks.get((cx, cy))
+                if img is None:
+                    img = self.small_chunks[cx, cy] = pygame.transform.scale(self.chunk(cx, cy), (size, size))
+                surf.blit(img, (cx * size - int(ox * z), cy * size - int(oy * z)))
+
+        def at(x, y):
+            return (x - ox) * z, (y - oy) * z
+
+        def pos(x, y):
+            return int((x - ox) * z), int((y - oy) * z)
+        circle, line = pygame.draw.circle, pygame.draw.line
+        if self.mode == "capture":
+            circle(surf, (240, 208, 80), pos(*CENTER), int(ZONE_R * z), 2)
+        circle(surf, (235, 235, 215), pos(p.x, p.y), int(p.spec["range"] * z), 2)  # дальность орудия
+        for t in self.tanks:
+            if not t.alive or not self.visible(t):
+                if t.ghost:
+                    circle(surf, (200, 90, 80), pos(*t.ghost[:2]), int(t.r * z) + 4, 2)
+                continue
+            x, y = pos(t.x, t.y)
+            if not (-60 < x < W + 60 and -60 < y < H + 60):
+                continue
+            col = (240, 214, 90) if t.player else (100, 210, 130) if t.team == 0 else (230, 90, 70)
+            circle(surf, col, (x, y), int(t.r * z) + 6, 2)
+            for idx, ang in ((0, t.angle), (1, t.turret)):
+                img, dx, dy = game.sprite(t.cls, t.color, idx, ang, t.marks)
+                small = pygame.transform.scale(img, (int(img.get_width() * z), int(img.get_height() * z)))
+                surf.blit(small, (x + int(dx * z), y + int(dy * z)))
+            surf.fill((20, 20, 20), (x - 21, y - 30, 42, 6))
+            surf.fill(col, (x - 20, y - 29, int(40 * t.hp / t.maxhp), 4))
+            if not t.player:
+                game.text(surf, t.spec["name"], 17, (x, y - 39), (160, 240, 180) if t.team == 0 else (255, 160, 140))
+        self.draw_shelling(surf, at, z)
+        for q in self.parts:
+            x, y = pos(q[0], q[1])
+            surf.fill(q[6], (x, y, 1 + int(q[7] * q[4] / q[5] * 0.6), 1 + int(q[7] * q[4] / q[5] * 0.6)))
+        aim = pos(ax, ay)
+        gx, gy = pos(p.x, p.y)
+        for n in range(1, 30):  # пунктир будущего полёта снаряда
+            k = n / 30
+            surf.fill((255, 235, 140), (int(gx + (aim[0] - gx) * k) - 2,
+                                        int(gy + (aim[1] - gy) * k - math.sin(k * math.pi) * 180 * z) - 2, 4, 4))
+        blast = p.spec["blast"] + (45 if self.ammo == 2 else 0)
+        circle(surf, (255, 225, 90), aim, int(blast * z), 2)
+        circle(surf, (255, 225, 90), aim, 6, 1)
+        for ux, uy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            line(surf, (255, 225, 90), (aim[0] + ux * 8, aim[1] + uy * 8), (aim[0] + ux * 28, aim[1] + uy * 28), 3)
+        for x, y, msg, color, _ in self.texts:
+            game.text(surf, msg, 24, pos(x, y), color)
+        self.draw_header(surf)
+        if self.msg_time > 0:
+            game.text(surf, self.message, 24, (W / 2, 60), (255, 230, 140))
+
     def draw(self, surf, dt):
         p, game = self.player, self.game
+        if self.arty_map and p.alive:
+            self.draw_sight(surf)
+            return
         focus = p
         if not p.alive and p.respawn <= 0:
             for t in self.tanks:
@@ -3566,16 +3720,7 @@ class Battle:
             color = AMMO[s[6]][1]
             pygame.draw.line(surf, (255, 190, 80), (x - s[2] * 0.025, y - s[3] * 0.025), (x, y), 4)
             circle(surf, color, (int(x), int(y)), 6 if s[8] else 4)
-        for x, y, eta, total, src, dmg, blast, fx, fy in self.lobs:
-            done = 1 - max(0, eta) / total
-            if on_screen(x, y):  # круг падения: свой жёлтый, чужой красный
-                color = (255, 225, 90) if src.team == p.team else (255, 70, 50)
-                circle(surf, color, (int(x - ox), int(y - oy)), int(blast), 3)
-                circle(surf, color, (int(x - ox), int(y - oy)), max(3, int(blast * done)), 1)
-            bx, by = fx + (x - fx) * done - ox, fy + (y - fy) * done - oy - math.sin(done * math.pi) * 180
-            if -20 < bx < W + 20 and -20 < by < H + 20:
-                circle(surf, (40, 40, 40), (int(bx), int(by)), 7)
-                circle(surf, (255, 190, 80), (int(bx), int(by)), 4)
+        self.draw_shelling(surf, lambda x, y: (x - ox, y - oy), 1.0)
         for x, y, life in self.smokes:
             if on_screen(x, y):
                 puff = game.disc(80, (176, 180, 184), 205)
@@ -3717,7 +3862,7 @@ FIRE_AT, MED_AT = (W - 82, H - 82), (W - 205, H - 62)
 KIT_AT, AMMO_AT = (W - 175, H - 172), (W - 58, H - 230)
 EXTRA_AT = (W - 270, H - 140)
 SKILL_AT = (W - 298, H - 52)
-ARTY_MAP = (128, 32, 704, 480)
+SIGHT_ZOOM = 0.5  # в прицеле арты поле видно вдвое шире
 ARTY_CLOSE = (8, H - 78, 112, 62)
 BUTTONS = [("fire", FIRE_AT, 66), ("med", MED_AT, 46), ("kit", KIT_AT, 44), ("ammo", AMMO_AT, 44), ("extra", EXTRA_AT, 44), ("skill", SKILL_AT, 44)]
 
@@ -4393,7 +4538,7 @@ FPS %d  расчёты %d  рисование %d  экран %d мс  %s~FPS %d 
 Арта~SPG~Арта~SFL~Art.~Art.~Art.~Art.
 КТ~WT~КТ~RP~CR~CR~CR~CK
 По вам бьёт артиллерия!~Artillery is targeting you!~По вас б'є артилерія!~Artilleriebeschuss auf dich!~L'artillerie vous vise !~¡La artillería te apunta!~A artilharia mira em você!~Artyleria strzela w ciebie!
-Коснитесь карты, чтобы прицелиться~Tap the map to aim~Торкніться карти, щоб прицілитися~Tippe zum Zielen auf die Karte~Touchez la carte pour viser~Toca el mapa para apuntar~Toque no mapa para mirar~Dotknij mapy, aby wycelować
+Двигайте прицел пальцем по карте~Drag your finger to move the sight~Рухайте приціл пальцем по карті~Zielkreuz mit dem Finger verschieben~Déplacez le viseur avec le doigt~Mueve la mira con el dedo~Mova a mira com o dedo~Przesuwaj celownik palcem po mapie
 Закрыть~Close~Закрити~Schließen~Fermer~Cerrar~Fechar~Zamknij
 Дальность стрельбы, м~Firing range, m~Дальність стрільби, м~Schussweite, m~Portée de tir, m~Alcance de tiro, m~Alcance de tiro, m~Zasięg strzału, m
 Радиус взрыва, м~Blast radius, m~Радіус вибуху, м~Explosionsradius, m~Rayon d'explosion, m~Radio de explosión, m~Raio da explosão, m~Promień wybuchu, m
@@ -4685,72 +4830,39 @@ class Game:
         if self.state == "tree" and f["moved"]:
             self.scroll -= pos[0] - f["pos"][0]
             self.scroll_y -= pos[1] - f["pos"][1]
-        if f["role"] == "arty":
-            self.arty_point(pos)
+        if f["role"] == "arty" and f["moved"]:  # прицел едет за пальцем
+            b = self.battle
+            if b.arty_map:
+                k = 1.3 / SIGHT_ZOOM
+                b.set_aim(b.arty_aim[0] + (pos[0] - f["pos"][0]) * k, b.arty_aim[1] + (pos[1] - f["pos"][1]) * k)
         f["pos"] = pos
 
     def up(self, fid):
         # отпускание пальца никогда не стреляет: огонь только кнопкой
         f = self.fingers.pop(fid, None)
+        if f and f["role"] == "arty" and not f["moved"] and self.state == "battle" and self.battle.arty_map:
+            b = self.battle  # короткое касание ставит прицел в эту точку
+            b.set_aim(b.origin[0] + f["pos"][0] / SIGHT_ZOOM, b.origin[1] + f["pos"][1] / SIGHT_ZOOM)
         if f and self.state == "tree" and not f["moved"]:
             self.clicked.append(f["pos"])
 
-    def arty_point(self, pos):
-        b = self.battle
-        x0, y0, w, h = ARTY_MAP
-        x = clamp((pos[0] - x0) / w * WW, 0, WW)
-        y = clamp((pos[1] - y0) / h * WH, 0, WH)
-        p = b.player
-        d = math.hypot(x - p.x, y - p.y)
-        if d > p.spec["range"]:  # прицел не выходит за дальность орудия
-            x, y = p.x + (x - p.x) * p.spec["range"] / d, p.y + (y - p.y) * p.spec["range"] / d
-        b.arty_aim = (x, y)
-
     def arty_touch(self, f, pos):
         b = self.battle
-        x0, y0, w, h = ARTY_MAP
         if math.hypot(pos[0] - FIRE_AT[0], pos[1] - FIRE_AT[1]) < 66:
-            if b.fire_arty(b.player, *b.arty_aim):
-                b.arty_map = False
+            b.fire_arty(b.player, *b.arty_aim)
         elif math.hypot(pos[0] - AMMO_AT[0], pos[1] - AMMO_AT[1]) < 44:
             b.next_ammo()
         elif pygame.Rect(ARTY_CLOSE).collidepoint(pos):
             b.arty_map = False
-        elif pygame.Rect(ARTY_MAP).collidepoint(pos):
+        elif not any(o["role"] == "arty" for o in self.fingers.values()):
             f["role"] = "arty"
-            self.arty_point(pos)
         self.clicked = []
 
     def arty_screen(self):
-        """вся карта боя: засвеченные враги, дальность орудия и круг будущего взрыва"""
+        """кнопки и подсказки поверх прицела"""
         s, b = self.canvas, self.battle
         p = b.player
-        x0, y0, w, h = ARTY_MAP
-        k = w / WW
-        s.fill((24, 28, 26))
-        if b.map_image is None:
-            b.map_image = pygame.transform.scale(b.minimap, (w, h))
-        s.blit(b.map_image, (x0, y0))
-
-        def at(x, y):
-            return int(x0 + x * k), int(y0 + y * k)
-        s.set_clip(ARTY_MAP)
-        pygame.draw.circle(s, (240, 240, 220), at(p.x, p.y), int(p.spec["range"] * k), 1)
-        for t in b.tanks:
-            if t.alive and t.team == p.team:
-                pygame.draw.circle(s, (255, 240, 100) if t.player else (90, 240, 160), at(t.x, t.y), 6)
-            elif t.alive and b.sees(p.team, t):
-                pygame.draw.circle(s, (255, 70, 50), at(t.x, t.y), 8)
-                self.text(s, t.spec["name"], 18, (at(t.x, t.y)[0], at(t.x, t.y)[1] - 15), (255, 190, 180))
-            elif t.ghost:
-                pygame.draw.circle(s, (220, 150, 140), at(*t.ghost[:2]), 7, 2)
-        aim = at(*b.arty_aim)
-        blast = p.spec["blast"] + (45 if b.ammo == 2 else 0)
-        pygame.draw.circle(s, (255, 225, 90), aim, max(8, int(blast * k)), 2)
-        pygame.draw.line(s, (255, 225, 90), (aim[0] - 14, aim[1]), (aim[0] + 14, aim[1]), 2)
-        pygame.draw.line(s, (255, 225, 90), (aim[0], aim[1] - 14), (aim[0], aim[1] + 14), 2)
-        s.set_clip(None)
-        self.text(s, "Коснитесь карты, чтобы прицелиться", 24, (W / 2, 16), (240, 214, 90))
+        self.text(s, "Двигайте прицел пальцем по карте", 22, (W / 2, H - 20), (240, 214, 90))
         ready = p.cool <= 0
         self.round_button(FIRE_AT, 62, (200, 80, 50), ready, 1 - p.cool / max(p.total, 0.1),
                           "ОГОНЬ" if ready else "%.1f" % p.cool)
@@ -6145,8 +6257,8 @@ class Game:
             return
         p.player, b.muted, b.pending = False, True, None
         # запись на случай, если игру закроют раньше, чем бой закончится
-        self.save["away"][b.tid] = dict(until=time.time() + b.time, xp=int(80 + p.dealt * 0.25 + p.kills * 60),
-                                        silver=int(300 + p.dealt * 0.4 + p.kills * 150))
+        self.save["away"][b.tid] = dict(until=time.time() + b.time, xp=int(80 + p.dealt / DMG_SCALE * 0.25 + p.kills * 60),
+                                        silver=int(300 + p.dealt / DMG_SCALE * 0.4 + p.kills * 150))
         self.away.append([b, self.save, 0.0])
         self.battle = None
         self.audio.drive(None)
