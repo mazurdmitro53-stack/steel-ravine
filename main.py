@@ -453,6 +453,54 @@ for _c in CLASSES:
         if _key in ("dmg", "reload") and _c["name"] in BIG_GUNS:  # урон крупного калибра задан отдельно
             continue
         _c[_key] *= _k
+# броня в миллиметрах и пробитие орудий
+CLASS_PEN = {"l": 0.85, "m": 1.0, "h": 1.08, "t": 1.22, "a": 1.3}
+CLASS_ARMOR = {"l": 0.45, "m": 0.8, "h": 1.1, "t": 1.0, "a": 0.3}
+BASE_FRONT = {"l": 0.9, "m": 0.75, "h": 0.7, "t": 0.75, "a": 1.1}  # прежние множители: меньше = крепче
+AP_PEN, HE_PEN, HE_LEFT = 1.25, 0.55, 0.3  # бронебойный, фугас и урон фугаса без пробития
+
+
+def pen_base(tier):
+    return 40 + 22 * (tier - 1)
+
+
+def armor_mm(spec, tier=None):
+    """толщина лба, борта и кормы"""
+    tier = tier or spec["tier"]
+    kind = spec["kind"]
+    if spec["id"] == "boss":
+        front = pen_base(tier) * 1.2
+    else:
+        rng = zlib.crc32(("броня " + spec["id"]).encode("utf-8")) % 1000 / 1000
+        front = pen_base(tier) * CLASS_ARMOR[kind] * (BASE_FRONT[kind] / spec["armor"][0]) * (0.92 + 0.16 * rng)
+        if spec.get("trait") == "Крепкая броня":
+            front *= 1.1
+        if spec.get("wheeled"):
+            front *= 0.8
+    return int(front), int(front * 0.66), int(front * 0.46)
+
+
+def gun_pen(spec, ammo=0, tier=None):
+    pen = pen_base(tier or spec["tier"]) * CLASS_PEN[spec["kind"]]
+    return int(pen * (1.0, AP_PEN, HE_PEN)[ammo])
+
+
+def judge(pen, armor, angle):
+    """светофор: 2 — точно пробьёт, 1 — пятьдесят на пятьдесят, 0 — не пробьёт"""
+    ratio = pen * math.cos(min(abs(angle), 1.5)) / armor
+    return 2 if ratio >= 1.12 else 1 if ratio >= 0.85 else 0
+
+
+def facet(rel):
+    """куда пришёлся снаряд: номер стороны и угол к её нормали"""
+    if abs(rel) <= math.pi / 4:
+        return 0, abs(rel)
+    if abs(rel) >= 3 * math.pi / 4:
+        return 2, math.pi - abs(rel)
+    return 1, abs(abs(rel) - math.pi / 2)
+
+
+LIGHTS = ((235, 70, 55), (240, 200, 60), (90, 220, 100))
 BY_ID = {c["id"]: i for i, c in enumerate(CLASSES)}
 BOSS = dict(cat="", id="boss", name="Колосс", nation=0, tier=4, kind="h", role="босс", short="", hp=6500 * HP_SCALE, speed=74, turn=1.2,
             tturn=1.7, dmg=270 * DMG_SCALE, reload=4.2, view=900, r=46, armor=(0.6, 0.85, 1.3), burst=2, splash=60,)
@@ -2233,6 +2281,8 @@ class Tank:
         self.cool = self.total = 1.0
         self.guns, self.salvo, self.gap = [1.0, 1.0], False, 0.0  # два ствола двухствольного танка
         self.drum = self.loaded = self.spec.get("drum", 0)
+        self.mm = armor_mm(self.spec)
+        self.rammed = {}  # когда с кем в последний раз сталкивались
         self.protect = 0.0  # защита сразу после возрождения
         self.fast, self.quick, self.keen = 1.0, 1.0, 1.0  # прибавки от снаряжения
         self.last_used = False
@@ -2364,6 +2414,7 @@ class Battle:
             boss = Tank(len(CLASSES), 1, tile_center(*SPAWN_B[0]), "КОЛОСС", (150, 56, 60))
             boss.maxhp = boss.hp = int(BOSS["hp"] * scale * (0.7, 0.95, 1.3)[diff_id])
             boss.dmg *= scale
+            boss.mm, boss.pen_tier = armor_mm(boss.spec, self.tier), self.tier
             self.tanks.append(boss)
             self.boss = boss
             for i in (1, 2):
@@ -2696,8 +2747,23 @@ class Battle:
             p.cool = p.total = max(0.0, p.gun_wait())
             self.say("Залп из двух орудий" if p.salvo else "Огонь по очереди", 1.5)
 
+    def sighted(self, t, angle, reach=900):
+        """первый видимый враг на линии ствола"""
+        best, found = reach, None
+        dx, dy = math.cos(angle), math.sin(angle)
+        for e in self.tanks:
+            if e.team != t.team and e.alive and self.sees(t.team, e):
+                along = (e.x - t.x) * dx + (e.y - t.y) * dy
+                if 0 < along < best and abs((e.y - t.y) * dx - (e.x - t.x) * dy) < e.r and self.los(t, e):
+                    best, found = along, e
+        return found
+
     def launch(self, t, kind, blast=False, side=0):
         t.fired = 2.5
+        if not t.player and kind == 0 and t.spec["kind"] != "a":
+            e = self.sighted(t, t.turret)
+            if e and self.verdict(t, e, t.turret + math.pi, 0) == 0:
+                kind = 2  # обычным не взять: стреляем фугасом
         if t.player:
             self.stats["shots"] += 1
         a = t.turret + random.uniform(-t.spread(), t.spread())
@@ -2998,45 +3064,39 @@ class Battle:
         if src.player:
             self.stats["hits"] += 1
 
+    def verdict(self, src, t, came, ammo):
+        """цвет светофора для выстрела src по t с направления came"""
+        side, angle = facet(angdiff(came, t.angle))
+        if src.spec["kind"] == "a" and ammo != 1:  # огромный снаряд арты пробивает всегда
+            return 2
+        return judge(gun_pen(src.spec, ammo, getattr(src, "pen_tier", None)), t.mm[side], angle)
+
     def shell_hit(self, s, t):
         src, kind, dmg, splash = s[4], s[6], s[7], s[8]
         came = math.atan2(-s[3], -s[2])
-        rel = angdiff(came, t.angle)
-        front, side, rear = t.spec["armor"]
-        plain = kind != 2 and not splash  # фугас не рикошетит и пробивает всегда
-        if abs(rel) <= math.pi / 4:
-            zone, mult, label = "front", front, "в лоб"
-            if plain and abs(rel) > 0.55 and random.random() < (0.3 if kind else 0.55):
-                self.bounce(s, t, src, dmg, "Рикошет!", "rico")
-                self.crit(t, "side", src, 0.12)
-                return
-        elif abs(rel) >= 3 * math.pi / 4:
-            zone, mult, label = "rear", rear, "в корму!"
-        else:
-            zone, mult, label = "side", side, "в борт"
-        mult_perk = 1 - t.perk("front" if zone == "front" else "flank")
-        dmg *= mult_perk
-        if plain and mult < 1:  # толстая броня может не пробиться
-            if random.random() < (1 - mult) * (0.5 if kind == 1 else 1.0):
+        side = facet(angdiff(came, t.angle))[0]
+        zone, label = (("front", "в лоб"), ("side", "в борт"), ("rear", "в корму!"))[side]
+        light = self.verdict(src, t, came, kind)
+        dmg *= 1 - t.perk("front" if zone == "front" else "flank")
+        pierced = light == 2 or (light == 1 and random.random() < 0.5)
+        if not pierced:
+            if kind != 2:
                 self.bounce(s, t, src, dmg, "Не пробил!", "nopen")
-                if zone == "side":
+                if zone != "front":
                     self.crit(t, "side", src, 0.15)
                 return
-            mult = 1.0
-        elif kind == 1:
-            mult = max(mult, 0.95)
-        elif kind == 2 and mult < 1:  # взрыву толстая броня мешает гораздо меньше
-            mult = 0.75 + 0.25 * mult
+            dmg *= HE_LEFT  # фугас бьёт и без пробития, но слабо
         self.burst(s[0], s[1], 10, (255, 170, 70), 200, 0.35)
         self.sound("pen", self.volume_at(t.x, t.y))
         if src.player:
             self.stats["hits"] += 1
-            self.stats["pens"] += 1
+            self.stats["pens"] += pierced
         roll = 1.2 if random.random() < src.perk("fortune") else random.uniform(0.88, 1.12)
-        self.hurt(t, dmg * mult * roll, src, label)
-        self.crit(t, zone, src, 0.7 if kind == 2 else 0.45)  # фугас чаще ломает модули
+        self.hurt(t, dmg * roll, src, label)
+        if pierced:
+            self.crit(t, zone, src, 0.7 if kind == 2 else 0.45)  # фугас чаще ломает модули
         if splash:
-            self.explode(s[0], s[1], splash, dmg * (0.6 if kind == 2 else 0.45), src, skip=t)
+            self.explode(s[0], s[1], splash, s[7] * (0.6 if kind == 2 else 0.45), src, skip=t)
 
     def update_shells(self, dt):
         keep = []
@@ -3214,10 +3274,29 @@ class Battle:
             if -gap < dx < gap and -gap < dy < gap:
                 d = math.hypot(dx, dy)
                 if 0 < d < gap:
+                    if o.team != t.team:
+                        self.ram(t, o, -dx / d, -dy / d)
                     t.x += dx / d * (gap - d) * 0.5
                     t.y += dy / d * (gap - d) * 0.5
         t.x = clamp(t.x, TILE + r, WW - TILE - r)
         t.y = clamp(t.y, TILE + r, WH - TILE - r)
+
+    def ram(self, a, b, nx, ny):
+        """таран: урон зависит от скорости сближения и массы, тяжёлому достаётся меньше"""
+        closing = (math.cos(a.angle) * a.v - math.cos(b.angle) * b.v) * nx \
+            + (math.sin(a.angle) * a.v - math.sin(b.angle) * b.v) * ny
+        if closing < 70 or self.intro > 0 or a.rammed.get(b, 1e9) - self.time < 1.0:
+            return
+        a.rammed[b] = b.rammed[a] = self.time
+        ma, mb = (t.r ** 2 * {"l": 0.7, "m": 1.0, "h": 1.5, "t": 1.1, "a": 0.8}[t.spec["kind"]]
+                  * (0.7 if t.spec.get("wheeled") else 1.0) for t in (a, b))
+        force = closing / 180 * 0.1 * min(a.maxhp, b.maxhp) * 2 / (ma + mb)
+        self.burst((a.x + b.x) / 2, (a.y + b.y) / 2, 14, (255, 200, 110), 220, 0.35)
+        self.sound("pen", self.volume_at(a.x, a.y))
+        a.v *= 0.3
+        b.v *= 0.3
+        self.hurt(b, force * ma, a, "таран")
+        self.hurt(a, force * mb, b, "таран")
 
     # дорожки на карте для команды 0 (в клетках); команде 1 они достаются зеркально
     LANES = (((11, 30), (16, 12), (40, 9), (66, 11)),
@@ -3965,8 +4044,24 @@ class Battle:
                       else (160, 240, 180) if t.team == 0 else (255, 150, 135))
         if p.alive:
             x, y, a = p.x - ox, p.y - oy, p.turret
+            aimed = None if p.spec["kind"] == "a" else self.sighted(p, a)
+            mark = aimed or (None if p.spec["kind"] == "a" else self.nearest_foe(p))
+            color = (245, 240, 200)
+            if mark:
+                ammo = self.ammo if self.stock[self.ammo] else 0
+                shot = math.atan2(mark.y - p.y, mark.x - p.x)
+                light = LIGHTS[self.verdict(p, mark, shot + math.pi, ammo)]
+                if aimed:
+                    color = light
+                mx, my = int(mark.x - ox), int(mark.y - oy)
+                circle(surf, (20, 20, 20), (mx, my), 15, 6)
+                circle(surf, light, (mx, my), 14, 4)
+                circle(surf, light, (mx, my), 4)
+                for k in range(4):
+                    ux, uy = ((1, 0), (0, 1), (-1, 0), (0, -1))[k]
+                    pygame.draw.line(surf, light, (mx + ux * 14, my + uy * 14), (mx + ux * 24, my + uy * 24), 4)
             for d in range(90, 340, 26):
-                fill((245, 240, 200), (int(x + math.cos(a) * d) - 2, int(y + math.sin(a) * d) - 2, 4, 4))
+                fill(color, (int(x + math.cos(a) * d) - 2, int(y + math.sin(a) * d) - 2, 4, 4))
         for x, y, msg, col, _ in self.texts:
             game.text(surf, msg, 24, (x - ox, y - oy), col)
         self.draw_hud(surf)
@@ -4565,9 +4660,9 @@ TRANSLATIONS = """
 Обычные~Standard~Звичайні~Standard~Standard~Normales~Comuns~Zwykłe
 бесплатно~free~безкоштовно~kostenlos~gratuit~gratis~grátis~za darmo
 Бронебойные~Armor-piercing~Бронебійні~Panzerbrechend~Perforants~Perforantes~Perfurantes~Przeciwpancerne
-%d серебра за выстрел, урон +30%%~%d silver per shot, damage +30%%~%d срібла за постріл, шкода +30%%~%d Silber pro Schuss, Schaden +30%%~%d argent par tir, dégâts +30%%~%d plata por tiro, daño +30%%~%d prata por tiro, dano +30%%~%d srebra za strzał, obrażenia +30%%
+%d серебра за выстрел, урон и пробитие выше~%d silver per shot, more damage and penetration~%d срібла за постріл, шкода і пробиття вищі~%d Silber pro Schuss, mehr Schaden und Durchschlag~%d argent par tir, plus de dégâts et de pénétration~%d plata por tiro, más daño y penetración~%d prata por tiro, mais dano e penetração~%d srebra za strzał, większe obrażenia i przebicie
 Фугасные~High explosive~Фугасні~Sprenggranaten~Explosifs~Explosivos~Explosivos~Odłamkowe
-бесплатно, взрыв по площади~free, area blast~безкоштовно, вибух по площі~kostenlos, Flächenschaden~gratuit, dégâts de zone~gratis, daño en área~grátis, dano em área~za darmo, wybuch obszarowy
+бесплатно, взрыв; пробивают плохо~free, explodes; weak penetration~безкоштовно, вибух; пробивають погано~kostenlos, Explosion; schwacher Durchschlag~gratuit, explosif ; perce mal~gratis, explota; penetra poco~grátis, explode; perfura pouco~darmowe, wybuch; słabo przebija
 %d сер.~%d slv~%d ср.~%d Si.~%d arg.~%d pl.~%d pr.~%d sr.
 %d оп.~%d XP~%d дсв.~%d EP~%d XP~%d XP~%d XP~%d PD
 Танк уже полностью улучшен~Tank is fully upgraded~Танк уже повністю покращено~Panzer ist voll ausgebaut~Char entièrement amélioré~Carro mejorado al máximo~Tanque totalmente melhorado~Czołg w pełni ulepszony
@@ -4576,7 +4671,13 @@ TRANSLATIONS = """
 Прочность~Hit points~Міцність~Lebenspunkte~Points de vie~Vida~Vida~Wytrzymałość
 Перезарядка, с~Reload, s~Перезаряджання, с~Nachladen, s~Recharge, s~Recarga, s~Recarga, s~Ładowanie, s
 Урон в минуту~Damage per minute~Шкода за хвилину~Schaden pro Minute~Dégâts par minute~Daño por minuto~Dano por minuto~Obrażenia na min.
-Защита лба, %~Front armor, %~Захист лоба, %~Frontschutz, %~Blindage avant, %~Blindaje frontal, %~Blindagem frontal, %~Pancerz przód, %
+Броня лба, мм~Front armor, mm~Броня лоба, мм~Frontpanzer, mm~Blindage avant, mm~Blindaje frontal, mm~Blindagem frontal, mm~Pancerz przód, mm
+Броня борта, мм~Side armor, mm~Броня борту, мм~Seitenpanzer, mm~Blindage latéral, mm~Blindaje lateral, mm~Blindagem lateral, mm~Pancerz bok, mm
+Броня кормы, мм~Rear armor, mm~Броня корми, мм~Heckpanzer, mm~Blindage arrière, mm~Blindaje trasero, mm~Blindagem traseira, mm~Pancerz tył, mm
+Пробитие, мм~Penetration, mm~Пробиття, мм~Durchschlag, mm~Pénétration, mm~Penetración, mm~Penetração, mm~Przebicie, mm
+таран~ramming~таран~Rammen~bélier~embestida~abalroamento~taranowanie
+Продать~Sell~Продати~Verkaufen~Vendre~Vender~Vender~Sprzedaj
+Точно?~Sure?~Точно?~Sicher?~Sûr ?~¿Seguro?~Certeza?~Na pewno?
 Защита борта, %~Side armor, %~Захист борту, %~Seitenschutz, %~Blindage latéral, %~Blindaje lateral, %~Blindagem lateral, %~Pancerz bok, %
 Скорость, км/ч~Speed, km/h~Швидкість, км/год~Tempo, km/h~Vitesse, km/h~Velocidad, km/h~Velocidade, km/h~Prędkość, km/h
 Поворот корпуса, °/с~Hull traverse, °/s~Поворот корпусу, °/с~Wannendrehung, °/s~Rotation caisse, °/s~Giro del casco, °/s~Giro do casco, °/s~Obrót kadłuba, °/s
@@ -4816,6 +4917,7 @@ TR.names = {c["name"] for c in ALL if c["name"] != "Колосс"}
 
 class Game:
     def __init__(self):
+        self.selling = None  # танк, продажу которого нужно подтвердить
         try:
             pygame.mixer.pre_init(Audio.RATE, -16, 1, 1024)
         except pygame.error:
@@ -5451,6 +5553,8 @@ class Game:
         tid = spec["id"]
         if not self.sel:
             self.sel = ("tank", tid)
+        if self.sel != ("tank", self.selling):
+            self.selling = None
         s.fill((34, 40, 34))
         self.header("")
         if self.button((164, 12, 110, 48), "Ветка", 30):
@@ -5493,8 +5597,8 @@ class Game:
         load = save["load"].get(tid, list(DEFAULT_LOAD))
         price = AP_PRICE * spec["tier"]
         self.text(s, "Боезапас: %d из %d" % (sum(load), AMMO_MAX), 30, (322, 120), (240, 214, 90))
-        rows = (("Обычные", "бесплатно"), ("Бронебойные", "%d серебра за выстрел, урон +30%%" % price),
-                ("Фугасные", "бесплатно, взрыв по площади"))
+        rows = (("Обычные", "бесплатно"), ("Бронебойные", "%d серебра за выстрел, урон и пробитие выше" % price),
+                ("Фугасные", "бесплатно, взрыв; пробивают плохо"))
         for n, (name, about) in enumerate(rows):
             y = 156 + n * 92
             pygame.draw.rect(s, (46, 56, 48), (24, y, 596, 80), border_radius=10)
@@ -5617,7 +5721,7 @@ class Game:
     def stat_rows(self, spec, mods):
         equip = self.save["equip"].get(spec["id"], [])
         st = stats_of(spec, mods, equip, self.save["crew"].get(spec["kind"], {}))
-        front, side, rear = spec["armor"]
+        front, side, rear = armor_mm(spec)
         volley, shells = spec.get("burst", 1), spec.get("drum", 1)
         if spec.get("double"):
             volley = 2
@@ -5628,8 +5732,9 @@ class Game:
                 ("Между выстрелами, с", spec.get("gap"), False, "%.2f"),  # у барабана и двух стволов
                 ("После залпа, с", st["reload"] + SALVO_EXTRA if spec.get("double") else None, False, "%.2f"),
                 ("Урон в минуту", int(st["dmg"] * volley * shells * 60 / cycle), True, "%d"),
-                ("Защита лба, %", int(round((1.15 - front) * 100)), True, "%d"),
-                ("Защита борта, %", int(round((1.15 - side) * 100)), True, "%d"),
+                ("Броня лба, мм", front, True, "%d"), ("Броня борта, мм", side, True, "%d"),
+                ("Броня кормы, мм", rear, True, "%d"),
+                ("Пробитие, мм", gun_pen(spec), True, "%d"),
                 ("Скорость, км/ч", st["speed"] * 0.3, True, "%.1f"),
                 ("Поворот корпуса, °/с", st["turn"] * 57.3 * 0.3, True, "%.1f"),
                 ("Наведение орудия, °/с" if spec["kind"] in ("t", "a") else "Поворот башни, °/с", st["tturn"] * 57.3 * 0.3,
@@ -5672,7 +5777,7 @@ class Game:
         self.text(s, note, 19, (660, 106), (180, 186, 170), "midleft", maxw=286)
         rows = [(row, new[n][1] if new else row[1]) for n, row in enumerate(current)]
         rows = [(row, shown) for row, shown in rows if row[1] is not None or shown is not None]
-        step = 24 if len(rows) > 13 else 26 if len(rows) > 12 else 28
+        step = min(28, 336 // max(1, len(rows) - 1))
         for n, ((label, value, more_is_better, fmt), shown) in enumerate(rows):
             y = 128 + n * step
             self.text(s, label, 21, (660, y), anchor="midleft", maxw=170)
@@ -5733,9 +5838,20 @@ class Game:
                 self.open_tank(BY_ID[tid])
                 return
         if tid in save["garage"]:
-            if self.button(rect, "Выбран" if save["tank_id"] == tid else "Выбрать для боя", 32, True):
+            price = self.sell_price(tid)
+            if price:
+                rect = (650, 478, 196, 56)
+            if self.button(rect, "Выбран" if save["tank_id"] == tid else "Выбрать для боя", 26 if price else 32, True):
                 save["tank_id"] = tid
                 store_save()
+            if price:
+                ask = self.selling == tid
+                if self.button((850, 478, 102, 56), "Точно?" if ask else "Продать", 24, ask,
+                               sub="+%d" % price if ask else None):
+                    if ask:
+                        self.sell_tank(tid)
+                    else:
+                        self.selling = tid
         elif c["cat"]:
             price = (PREMIUM_GOLD if c["cat"] == "premium" else COLLECTOR_GOLD)[c["tier"]]
             if self.button(rect, "КУПИТЬ: %d золота" % price, 30, True, save["gold"] >= price):
@@ -5760,6 +5876,25 @@ class Game:
                     save["researched"].append(tid)
                     store_save()
                     self.audio.play("fix")
+
+    def sell_price(self, tid):
+        """сколько серебра дадут за танк; 0 — продать нельзя"""
+        starters = {line[0][0][0] for line in LINES}
+        if tid in starters or self.locked_tank(tid):
+            return 0
+        return TIER_PRICE[CLASSES[BY_ID[tid]]["tier"]] // 2
+
+    def sell_tank(self, tid):
+        save, price = self.save, self.sell_price(tid)
+        self.selling = None
+        if not price or tid not in save["garage"]:
+            return
+        save["garage"].remove(tid)
+        save["silver"] += price
+        if save["tank_id"] == tid:
+            save["tank_id"] = "ms1"
+        store_save()
+        self.audio.play("fix")
 
     def add_tank(self, tid):
         save = self.save
