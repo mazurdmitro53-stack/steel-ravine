@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""СТАЛЬНОЙ ОВРАГ 12.3: танковая аркада для Pydroid 3 (Android).
+"""СТАЛЬНОЙ ОВРАГ 12.4: танковая аркада для Pydroid 3 (Android).
 
 Запуск: установить pygame (Pip -> pygame), открыть этот файл и нажать Play.
 На компьютере: WASD - ехать, мышь - прицел и кнопки, пробел - огонь,
@@ -904,7 +904,7 @@ if _private and "P4A_BOOTSTRAP" in os.environ:
 SAVE = os.path.join(FOLDER, "ovrag_save.json")  # сохранение прошлых версий
 ACCOUNTS_FILE = os.path.join(FOLDER, "ovrag_accounts.json")
 ACCOUNTS = None
-VERSION = "12.3"  # после обновления игра один раз просит войти заново
+VERSION = "12.4"  # после обновления игра один раз просит войти заново
 
 
 class CloudError(Exception):
@@ -4478,6 +4478,7 @@ TRANSLATIONS = """
 все средние танки~all medium tanks~усі середні танки~alle mittleren Panzer~tous les chars moyens~todos los carros medios~todos os tanques médios~wszystkie czołgi średnie
 все тяжёлые танки~all heavy tanks~усі важкі танки~alle schweren Panzer~tous les chars lourds~todos los carros pesados~todos os tanques pesados~wszystkie czołgi ciężkie
 все ПТ-САУ~all tank destroyers~усі ПТ-САУ~alle Jagdpanzer~tous les chasseurs~todos los cazacarros~todos os caça-tanques~wszystkie niszczyciele
+вся артиллерия~all artillery~уся артилерія~gesamte Artillerie~toute l'artillerie~toda la artillería~toda a artilharia~cała artyleria
 Аа~Aa~Аа~Aa~Aa~Aa~Aa~Aa
 Стереть~Erase~Стерти~Löschen~Effacer~Borrar~Apagar~Kasuj
 Отмена~Cancel~Скасувати~Abbrechen~Annuler~Cancelar~Cancelar~Anuluj
@@ -5801,7 +5802,7 @@ class Game:
     def tab_crew(self, spec, have):
         s, save = self.canvas, self.save
         crew = save["crew"].setdefault(spec["kind"], {})
-        group = {"l": "все лёгкие танки", "m": "все средние танки", "h": "все тяжёлые танки", "t": "все ПТ-САУ"}[spec["kind"]]
+        group = {"l": "все лёгкие танки", "m": "все средние танки", "h": "все тяжёлые танки", "t": "все ПТ-САУ", "a": "вся артиллерия"}[spec["kind"]]
         self.text(s, "Экипаж: " + group, 28, (322, 142), (240, 214, 90))
         for n, (key, name, desc) in enumerate(CREW):
             lvl = crew.get(key, 0)
