@@ -4044,24 +4044,24 @@ class Battle:
                       else (160, 240, 180) if t.team == 0 else (255, 150, 135))
         if p.alive:
             x, y, a = p.x - ox, p.y - oy, p.turret
-            aimed = None if p.spec["kind"] == "a" else self.sighted(p, a)
-            mark = aimed or (None if p.spec["kind"] == "a" else self.nearest_foe(p))
-            color = (245, 240, 200)
-            if mark:
+            aimed = self.sighted(p, a)
+            if aimed:  # светофор: пунктир до танка красится по шансу пробития
                 ammo = self.ammo if self.stock[self.ammo] else 0
-                shot = math.atan2(mark.y - p.y, mark.x - p.x)
-                light = LIGHTS[self.verdict(p, mark, shot + math.pi, ammo)]
-                if aimed:
-                    color = light
-                mx, my = int(mark.x - ox), int(mark.y - oy)
-                circle(surf, (20, 20, 20), (mx, my), 15, 6)
-                circle(surf, light, (mx, my), 14, 4)
-                circle(surf, light, (mx, my), 4)
-                for k in range(4):
-                    ux, uy = ((1, 0), (0, 1), (-1, 0), (0, -1))[k]
-                    pygame.draw.line(surf, light, (mx + ux * 14, my + uy * 14), (mx + ux * 24, my + uy * 24), 4)
-            for d in range(90, 340, 26):
-                fill(color, (int(x + math.cos(a) * d) - 2, int(y + math.sin(a) * d) - 2, 4, 4))
+                color = LIGHTS[self.verdict(p, aimed, a + math.pi, ammo)]
+                ux, uy = math.cos(a), math.sin(a)
+                far = max(90, math.hypot(aimed.x - p.x, aimed.y - p.y) - aimed.r * 0.5)
+                d = p.r + 18
+                while d < far:
+                    e = min(far, d + 14)
+                    start, stop = (x + ux * d, y + uy * d), (x + ux * e, y + uy * e)
+                    pygame.draw.line(surf, (25, 25, 22), start, stop, 9)
+                    pygame.draw.line(surf, color, start, stop, 5)
+                    d += 24
+                circle(surf, (25, 25, 22), (int(x + ux * far), int(y + uy * far)), 9)
+                circle(surf, color, (int(x + ux * far), int(y + uy * far)), 7)
+            else:
+                for d in range(90, 340, 26):
+                    fill((245, 240, 200), (int(x + math.cos(a) * d) - 2, int(y + math.sin(a) * d) - 2, 4, 4))
         for x, y, msg, col, _ in self.texts:
             game.text(surf, msg, 24, (x - ox, y - oy), col)
         self.draw_hud(surf)
