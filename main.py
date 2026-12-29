@@ -436,6 +436,23 @@ for _c in CLASSES:
         _c["reload"] *= 0.94
     if _c["name"] in BIG_GUNS:
         _c["reload"] = BIG_GUNS[_c["name"]][1]
+# у каждой машины свой характер: что-то лучше, за это что-то хуже
+TRAITS = (("Крепкая броня", dict(hp=1.09, speed=0.9)),
+          ("Мощный двигатель", dict(speed=1.12, hp=0.92)),
+          ("Тяжёлое орудие", dict(dmg=1.13, reload=1.13)),
+          ("Скорострельное орудие", dict(dmg=0.89, reload=0.89)),
+          ("Зоркий экипаж", dict(view=1.1, hp=0.95)),
+          ("Манёвренная", dict(turn=1.18, tturn=1.18, dmg=0.95)))
+for _c in CLASSES:
+    _title, _mult = TRAITS[zlib.crc32(_c["name"].encode("utf-8")) % len(TRAITS)]
+    _c["trait"] = _title
+    _c["speed"] *= 0.97 + (zlib.crc32(_c["id"].encode("utf-8")) % 61) / 1000  # и свой ход
+    for _key, _k in _mult.items():
+        if _key == "hp" and _c["kind"] == "a":  # прочность арты начинается ровно с 400
+            continue
+        if _key in ("dmg", "reload") and _c["name"] in BIG_GUNS:  # урон крупного калибра задан отдельно
+            continue
+        _c[_key] *= _k
 BY_ID = {c["id"]: i for i, c in enumerate(CLASSES)}
 BOSS = dict(cat="", id="boss", name="Колосс", nation=0, tier=4, kind="h", role="босс", short="", hp=6500 * HP_SCALE, speed=74, turn=1.2,
             tturn=1.7, dmg=270 * DMG_SCALE, reload=4.2, view=900, r=46, armor=(0.6, 0.85, 1.3), burst=2, splash=60,)
@@ -1887,81 +1904,158 @@ def draw_symbol(surf, nation, x, y, r):
 
 
 def make_sprites(spec, color, marks=0):
-    light, dark = color, shade(color, 0.68)
+    """у каждой машины свой облик: форма корпуса и башни, ствол и мелкие детали зависят от неё самой"""
+    rng = random.Random(zlib.crc32(("%s %s" % (spec["id"], spec["name"])).encode("utf-8")))
+    tone = rng.uniform(0.9, 1.12)
+    light, dark = shade(color, tone), shade(color, 0.68 * tone)
+    ink = (30, 30, 28)
     r, nation, kind = spec["r"], spec["nation"], spec["kind"]
-    style = (0, 1, 2, 1, 0, 2, 0, 1)[nation]
-    size = int(r * 4.8)
+    size = int(r * 5.4)
     cx = cy = size // 2
     hull = pygame.Surface((size, size), pygame.SRCALPHA)
-    length, width = int(r * 2.3), int(r * 1.7)
+    length, width = int(r * 2.3 * rng.uniform(0.9, 1.12)), int(r * 1.7 * rng.uniform(0.9, 1.1))
+    link, skirt = rng.choice((5, 7, 9)), rng.random() < 0.35 and not spec.get("wheeled")
     for side in (-1, 1):
         ty = cy + side * (width // 2) - r // 3
-        if spec.get("wheeled"):  # три больших колеса с каждой стороны
-            wheel = length // 4 + 2
-            for i in range(3):
-                x = cx - length // 2 - 2 + i * (length - wheel + 4) // 2
+        if spec.get("wheeled"):  # большие колёса: три или четыре с каждой стороны
+            count = 3 + zlib.crc32(spec["id"].encode()) % 2
+            wheel = length // (count + 1) + 2
+            for i in range(count):
+                x = cx - length // 2 - 2 + i * (length - wheel + 4) // (count - 1)
                 pygame.draw.rect(hull, (30, 30, 30), (x, ty - 1, wheel, r * 2 // 3 + 2), border_radius=7)
-                pygame.draw.rect(hull, (96, 96, 90), (x + 3, ty + r // 4, wheel - 6, max(2, r // 6)))
+                pygame.draw.rect(hull, (96, 96, 90), (x + 3, ty + r // 4, max(2, wheel - 6), max(2, r // 6)))
             continue
         pygame.draw.rect(hull, (42, 42, 40), (cx - length // 2 - 3, ty, length + 6, r * 2 // 3), border_radius=6)
-        for x in range(cx - length // 2, cx + length // 2, 7):
+        for x in range(cx - length // 2, cx + length // 2, link):
             pygame.draw.line(hull, (84, 84, 78), (x, ty + 2), (x, ty + r * 2 // 3 - 3), 2)
+        if skirt:  # бортовые экраны
+            sy = ty if side < 0 else ty + r // 3
+            for x in range(cx - length // 2 + 2, cx + length // 2 - 8, 13):
+                pygame.draw.rect(hull, dark, (x, sy, 11, r // 3))
+                pygame.draw.rect(hull, ink, (x, sy, 11, r // 3), 1)
     h = width - r // 2
-    nose = (14, 6, 10)[style]
-    body = [(cx - length // 2, cy - h // 2), (cx + length // 2 - nose, cy - h // 2), (cx + length // 2 + 2, cy - h // 4),
-            (cx + length // 2 + 2, cy + h // 4), (cx + length // 2 - nose, cy + h // 2), (cx - length // 2, cy + h // 2)]
+    nose, tip, cut = rng.choice((2, 6, 10, 15)), rng.choice((4, 4, 3, 2)), rng.choice((0, 0, 5, 9))
+    front, back = cx + length // 2 + 2, cx - length // 2
+    body = [(back + cut, cy - h // 2), (front - 2 - nose, cy - h // 2), (front, cy - h // tip),
+            (front, cy + h // tip), (front - 2 - nose, cy + h // 2), (back + cut, cy + h // 2),
+            (back, cy + h // 2 - cut), (back, cy - h // 2 + cut)]
     pygame.draw.polygon(hull, dark, body)
-    pygame.draw.polygon(hull, (30, 30, 28), body, 2)
-    for i in range(3):
-        pygame.draw.line(hull, (40, 44, 40), (cx - length // 2 + 5 + i * 5, cy - h // 4),
-                         (cx - length // 2 + 5 + i * 5, cy + h // 4), 2)
+    pygame.draw.polygon(hull, ink, body, 2)
+    grill = rng.randrange(3)  # решётки двигателя
+    if grill == 0:
+        for i in range(rng.choice((3, 4))):
+            pygame.draw.line(hull, (40, 44, 40), (back + 5 + i * 4, cy - h // 4), (back + 5 + i * 4, cy + h // 4), 2)
+    elif grill == 1:
+        for i in (-2, -1, 0, 1, 2):
+            pygame.draw.line(hull, (40, 44, 40), (back + 4, cy + i * h // 9), (back + r * 2 // 3, cy + i * h // 9), 2)
+    else:
+        for i in (-1, 1):
+            pygame.draw.circle(hull, (40, 44, 40), (back + r // 2, cy + i * h // 4), max(3, r // 5))
+            pygame.draw.circle(hull, (90, 94, 88), (back + r // 2, cy + i * h // 4), max(3, r // 5), 1)
+    pipes = rng.randrange(3)
+    for i in ((0,) if pipes == 1 else (-1, 1) if pipes == 2 else ()):  # выхлопные трубы
+        pygame.draw.rect(hull, (70, 56, 44), (back - 4, cy + i * h // 3 - 2, 8, 5))
+    if rng.random() < 0.5:  # ящик с инструментом
+        pygame.draw.rect(hull, light, (cx - r // 4, cy - h // 2 + 2, r // 2 + 4, max(4, r // 4)))
+        pygame.draw.rect(hull, ink, (cx - r // 4, cy - h // 2 + 2, r // 2 + 4, max(4, r // 4)), 1)
+    if rng.random() < 0.4:  # запасные траки на лбу
+        for i in range(-2, 3):
+            pygame.draw.rect(hull, (52, 52, 48), (front - nose - 8, cy + i * 5 - 2, 5, 4))
+    if rng.random() < 0.6:  # фары
+        for i in (-1, 1):
+            pygame.draw.circle(hull, (232, 222, 160), (front - nose - 1, cy + i * (h // 2 - 4)), 2)
     if kind == "h":
-        pygame.draw.line(hull, light, (cx + length // 2 - 8, cy - h // 3), (cx + length // 2 - 8, cy + h // 3), 6)
+        pygame.draw.line(hull, light, (front - nose - 8, cy - h // 3), (front - nose - 8, cy + h // 3), 6)
 
     if kind == "a":  # открытая площадка с большим орудием и ящиками снарядов
-        deck = pygame.Rect(cx - length // 2 + 3, cy - h // 2 + 3, length * 2 // 3, h - 6)
-        pygame.draw.rect(hull, shade(color, 0.5), deck)
-        pygame.draw.rect(hull, light, deck, 4)
-        for i in (-1, 1):
-            pygame.draw.rect(hull, (196, 160, 80), (deck.x + 5, cy + i * h // 4 - 3, r // 2, 6))
+        deck = pygame.Rect(back + 3, cy - h // 2 + 3, int(length * rng.uniform(0.52, 0.74)), h - 6)
+        pygame.draw.rect(hull, shade(color, 0.5), deck, border_radius=rng.choice((0, 0, 8)))
+        pygame.draw.rect(hull, light, deck, 4, border_radius=rng.choice((0, 0, 8)))
+        for i in ((-1, 1) if rng.random() < 0.6 else (-1,)):
+            for n in range(rng.randrange(1, 3)):
+                pygame.draw.rect(hull, (196, 160, 80), (deck.x + 5, cy + i * h // 4 - 3 + n * 8 * -i, r // 2, 6))
     if kind == "t":  # неподвижная рубка нарисована на корпусе
-        back, front = cx - length // 2 + 4, cx + r // 2
-        cab = [(back, cy - h // 2 + 3), (front - 6, cy - h // 2 + 3), (front + 4, cy - h // 5),
-               (front + 4, cy + h // 5), (front - 6, cy + h // 2 - 3), (back, cy + h // 2 - 3)]
+        rear = back + rng.choice((3, 5, r // 2))
+        nose_x, slope, half = cx + rng.randrange(r // 5, r * 3 // 4), rng.choice((4, 8, 13)), rng.choice((5, 4, 3))
+        cab = [(rear, cy - h // 2 + 3), (nose_x - slope, cy - h // 2 + 3), (nose_x + 4, cy - h // half),
+               (nose_x + 4, cy + h // half), (nose_x - slope, cy + h // 2 - 3), (rear, cy + h // 2 - 3)]
         pygame.draw.polygon(hull, light, cab)
-        pygame.draw.polygon(hull, (30, 30, 28), cab, 2)
-        pygame.draw.circle(hull, dark, (back + r // 2, cy - h // 6), max(3, r // 5))
+        pygame.draw.polygon(hull, ink, cab, 2)
+        pygame.draw.circle(hull, dark, (rear + r // 2, cy + rng.choice((-1, 1)) * h // 6), max(3, r // 5))
+
     tur = pygame.Surface((size, size), pygame.SRCALPHA)
-    bw = max(4, r // 4 if kind not in "ht" else r // 3)
-    barrel = int(r * (1.5 + 0.1 * spec["tier"]))
+    casemate = kind in ("t", "a")
+    shift = 0 if casemate else int(r * rng.uniform(-0.3, 0.18))  # башня ближе к носу или к корме
+    tx = cx + shift
+    bw = max(4, r // 3 if kind in "ht" else r // 4) + rng.choice((-1, 0, 0, 1, 2))
+    barrel = int(r * (1.5 + 0.1 * spec["tier"]) * rng.uniform(0.82, 1.14))
     if kind == "t":
         barrel = min(int(r * 2.3), barrel + r // 3)
     elif kind == "a":
-        bw, barrel = max(6, r // 2), int(r * 2.3)
+        bw, barrel = max(6, int(r * rng.uniform(0.4, 0.62))), int(r * rng.uniform(1.8, 2.45))
+    barrel = min(barrel, size - tx - 6)
     offsets = (-bw, bw) if spec is BOSS else (0,)
     if spec.get("double"):
         bw = max(4, bw * 3 // 4)
-        offsets = (-bw + 1, bw - 1)
+        gapw = rng.choice((0, 2, 4))
+        offsets = (-bw + 1 - gapw // 2, bw - 1 + gapw // 2)
+    muzzle, sleeve = rng.randrange(4), rng.random() < 0.4
     for off in offsets:
-        pygame.draw.rect(tur, (44, 48, 44), (cx, cy - bw // 2 + off, barrel, bw))
-        pygame.draw.rect(tur, (28, 30, 28), (cx + barrel - r // 4, cy - bw // 2 - 2 + off, r // 3, bw + 4))
-    rad = int(r * (0.56 if kind == "l" else 0.68))
-    if kind in ("t", "a"):  # только маска орудия: сама рубка не поворачивается
-        pygame.draw.circle(tur, dark, (cx + r // 2, cy), max(5, r // 3))
-        pygame.draw.circle(tur, (30, 30, 28), (cx + r // 2, cy), max(5, r // 3), 2)
+        y = cy - bw // 2 + off
+        pygame.draw.rect(tur, (44, 48, 44), (tx, y, barrel, bw))
+        if sleeve:  # эжектор посередине ствола
+            pygame.draw.rect(tur, (36, 40, 36), (tx + barrel * 3 // 5, y - 2, r // 2, bw + 4), border_radius=3)
+        if muzzle == 0:  # дульный тормоз разной формы
+            pygame.draw.rect(tur, (28, 30, 28), (tx + barrel - r // 4, y - 2, r // 3, bw + 4))
+        elif muzzle == 1:
+            for n in (0, r // 4):
+                pygame.draw.rect(tur, (28, 30, 28), (tx + barrel - n - 4, y - 3, 4, bw + 6))
+        elif muzzle == 2:
+            pygame.draw.polygon(tur, (28, 30, 28), [(tx + barrel - r // 3, y), (tx + barrel, y - 3),
+                                                    (tx + barrel, y + bw + 2), (tx + barrel - r // 3, y + bw - 1)])
+    rad = int(r * (0.56 if kind == "l" else 0.68) * rng.uniform(0.86, 1.14))
+    if casemate:  # только маска орудия: сама рубка не поворачивается
+        mask = max(5, int(r * rng.uniform(0.27, 0.42)))
+        if rng.random() < 0.5:
+            pygame.draw.circle(tur, dark, (cx + r // 2, cy), mask)
+            pygame.draw.circle(tur, ink, (cx + r // 2, cy), mask, 2)
+        else:
+            pygame.draw.rect(tur, dark, (cx + r // 2 - mask, cy - mask, mask * 2, mask * 2), border_radius=4)
+            pygame.draw.rect(tur, ink, (cx + r // 2 - mask, cy - mask, mask * 2, mask * 2), 2, border_radius=4)
     else:
-        if style == 0:  # литая округлая башня
-            pygame.draw.circle(tur, light, (cx, cy), rad)
-            pygame.draw.circle(tur, (30, 30, 28), (cx, cy), rad, 2)
-        else:  # угловатая или вытянутая
-            box = pygame.Rect(cx - rad - (rad // 3 if style == 2 else 0), cy - rad,
-                              rad * 2 + (rad // 3 if style == 2 else 0), rad * 2)
-            round_to = rad // 6 if style == 1 else rad
-            pygame.draw.rect(tur, light, box, border_radius=round_to)
-            pygame.draw.rect(tur, (30, 30, 28), box, 2, border_radius=round_to)
-        pygame.draw.circle(tur, dark, (cx - rad // 3, cy - rad // 4), max(3, rad // 3))
+        shape = rng.randrange(5)
+        if rng.random() < 0.45:  # ящик на корме башни
+            pygame.draw.rect(tur, dark, (tx - rad - r // 3, cy - rad // 2, r // 2, rad), border_radius=3)
+            pygame.draw.rect(tur, ink, (tx - rad - r // 3, cy - rad // 2, r // 2, rad), 2, border_radius=3)
+        if shape == 0:  # литая круглая
+            pygame.draw.circle(tur, light, (tx, cy), rad)
+            pygame.draw.circle(tur, ink, (tx, cy), rad, 2)
+        elif shape == 1:  # овальная
+            box = pygame.Rect(tx - rad - rad // 4, cy - rad * 7 // 8, rad * 5 // 2, rad * 7 // 4)
+            pygame.draw.ellipse(tur, light, box)
+            pygame.draw.ellipse(tur, ink, box, 2)
+        else:
+            if shape == 2:  # прямоугольная
+                pts = [(tx - rad, cy - rad), (tx + rad, cy - rad), (tx + rad, cy + rad), (tx - rad, cy + rad)]
+            elif shape == 3:  # шестигранная
+                pts = [(tx - rad, cy - rad // 2), (tx - rad // 3, cy - rad), (tx + rad // 2, cy - rad),
+                       (tx + rad, cy - rad // 3), (tx + rad, cy + rad // 3), (tx + rad // 2, cy + rad),
+                       (tx - rad // 3, cy + rad), (tx - rad, cy + rad // 2)]
+            else:  # клиновидная
+                pts = [(tx - rad - rad // 3, cy - rad), (tx + rad // 3, cy - rad), (tx + rad + rad // 3, cy),
+                       (tx + rad // 3, cy + rad), (tx - rad - rad // 3, cy + rad)]
+            pygame.draw.polygon(tur, light, pts)
+            pygame.draw.polygon(tur, ink, pts, 2)
+        side = rng.choice((-1, 1))
+        pygame.draw.circle(tur, dark, (tx - rad // 3, cy + side * rad // 3), max(3, rad // 3))
+        pygame.draw.circle(tur, ink, (tx - rad // 3, cy + side * rad // 3), max(3, rad // 3), 1)
+        if rng.random() < 0.4:  # второй люк
+            pygame.draw.circle(tur, dark, (tx + rad // 5, cy - side * rad // 2), max(2, rad // 5))
+        if rng.random() < 0.3:  # антенна
+            pygame.draw.line(tur, ink, (tx - rad // 2, cy - side * rad // 2),
+                             (tx - rad - r // 2, cy - side * rad), 1)
     for n in range(marks):
-        draw_symbol(tur, nation, cx + barrel - r // 3 - 3 - n * 9, cy, 4)
+        draw_symbol(tur, nation, tx + barrel - r // 3 - 3 - n * 9, cy, 4)
     return hull.convert_alpha(), tur.convert_alpha()
 
 
@@ -4670,6 +4764,12 @@ FPS %d  расчёты %d  рисование %d  экран %d мс  %s~FPS %d 
 артиллерия %s~artillery %s~артилерія %s~Artillerie %s~artillerie %s~artillería %s~artilharia %s~artyleria %s
 колёсный танк~wheeled tank~колісний танк~Radpanzer~char à roues~carro de ruedas~tanque sobre rodas~czołg kołowy
 колёсный танк %s~wheeled tank %s~колісний танк %s~Radpanzer %s~char à roues %s~carro de ruedas %s~tanque sobre rodas %s~czołg kołowy %s
+Крепкая броня~Tough armour~Міцна броня~Starke Panzerung~Blindage robuste~Blindaje robusto~Blindagem robusta~Mocny pancerz
+Мощный двигатель~Powerful engine~Потужний двигун~Starker Motor~Moteur puissant~Motor potente~Motor potente~Mocny silnik
+Тяжёлое орудие~Heavy gun~Важка гармата~Schwere Kanone~Canon lourd~Cañón pesado~Canhão pesado~Ciężkie działo
+Скорострельное орудие~Rapid-fire gun~Скорострільна гармата~Schnellfeuerkanone~Canon rapide~Cañón rápido~Canhão rápido~Szybkostrzelne działo
+Зоркий экипаж~Sharp-eyed crew~Зіркий екіпаж~Scharfäugige Crew~Équipage vigilant~Tripulación alerta~Tripulação atenta~Bystra załoga
+Манёвренная~Agile~Маневрена~Wendig~Maniable~Ágil~Ágil~Zwrotny
 двухствольный тяжёлый танк~twin-gun heavy tank~двоствольний важкий танк~Doppelrohr-Panzer~char lourd bicanon~pesado de dos cañones~pesado de dois canhões~ciężki dwulufowy
 двухствольный тяжёлый танк %s~twin-gun heavy tank %s~двоствольний важкий танк %s~Doppelrohr-Panzer %s~char lourd bicanon %s~pesado de dos cañones %s~pesado de dois canhões %s~ciężki dwulufowy %s
 залп~salvo~залп~Salve~salve~salva~salva~salwa
@@ -5562,7 +5662,7 @@ class Game:
             title, note = other["name"], "по сравнению с " + spec["name"]
             new = self.stat_rows(other, self.installed(other))
         else:
-            title, note = spec["name"], spec["role"]
+            title, note = spec["name"], spec.get("trait") or spec["role"]
             if spec["kind"] == "t":
                 note += ", башня не вращается"
         noted = CLASSES[BY_ID[key]] if kind == "tank" else spec
