@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""СТАЛЬНОЙ ОВРАГ 12.1: танковая аркада для Pydroid 3 (Android).
+"""СТАЛЬНОЙ ОВРАГ 12.2: танковая аркада для Pydroid 3 (Android).
 
 Запуск: установить pygame (Pip -> pygame), открыть этот файл и нажать Play.
 На компьютере: WASD - ехать, мышь - прицел и кнопки, пробел - огонь,
@@ -904,7 +904,7 @@ if _private and "P4A_BOOTSTRAP" in os.environ:
 SAVE = os.path.join(FOLDER, "ovrag_save.json")  # сохранение прошлых версий
 ACCOUNTS_FILE = os.path.join(FOLDER, "ovrag_accounts.json")
 ACCOUNTS = None
-VERSION = "12.1"  # после обновления игра один раз просит войти заново
+VERSION = "12.2"  # после обновления игра один раз просит войти заново
 
 
 class CloudError(Exception):
@@ -3126,11 +3126,13 @@ class Battle:
                                         CENTER[1] + random.uniform(-1300, 1300), 100)
             return
         if self.mode in ("waves", "boss"):
-            if t.team == 1 and self.player.alive:
-                t.goal = self.open_spot(self.player.x, self.player.y, 260)
-            elif t.team == 0:
-                anchor = (self.player.x, self.player.y) if self.player.alive and not t.player else CENTER
-                t.goal = self.open_spot(anchor[0], anchor[1], 420)
+            p = self.player
+            enemies = [e for e in self.tanks if e.team != t.team and e.alive]
+            if t.team == 0 and p.alive and p.player and not t.player:  # союзники держатся рядом с вами
+                t.goal = self.open_spot(p.x, p.y, 420)
+            elif enemies:  # идём на ближайшего живого противника, а не к месту чьей-то гибели
+                e = min(enemies, key=lambda e: math.hypot(e.x - t.x, e.y - t.y))
+                t.goal = self.open_spot(e.x, e.y, 200 if t.team else 300)
             return
         if kind == "a":  # арта держится в тылу
             if not t.goal or math.hypot(t.goal[0] - t.x, t.goal[1] - t.y) < 120:
@@ -4671,7 +4673,7 @@ class Game:
         self.speed_box = pygame.Surface((76, 42), pygame.SRCALPHA)
         pygame.draw.rect(self.speed_box, (12, 16, 14, 120), self.speed_box.get_rect(), border_radius=8)
         self.speed_box = self.speed_box.convert_alpha()
-        self.away, self.notice = [], None
+        self.notice = None
         self.pass_page = None
         self.times = [0.0, 0.0, 0.0]  # мс: расчёты, рисование, вывод на экран
         self.state = "menu"
@@ -6364,49 +6366,30 @@ class Game:
         return not p.alive and p.respawn <= 0 and b.result is None and (b.mode != "revive" or p.lives <= 0)
 
     def leave_battle(self):
-        """выйти можно только после гибели; танк остаётся в бою до его конца"""
+        """выйти можно только после гибели; танк сразу свободен, награда начисляется за поражение"""
         b = self.battle
-        p = b.player
-        if not self.can_leave(b) or len(self.away) >= 2:
+        if not self.can_leave(b):
             return
-        p.player, b.muted, b.pending = False, True, None
-        # запись на случай, если игру закроют раньше, чем бой закончится
-        self.save["away"][b.tid] = dict(until=time.time() + b.time, xp=int(80 + p.dealt / DMG_SCALE * 0.25 + p.kills * 60),
-                                        silver=int(300 + p.dealt / DMG_SCALE * 0.4 + p.kills * 150))
-        self.away.append([b, self.save, 0.0])
+        b.muted, b.pending = True, None
+        b.finish("loss", "Отряд уничтожен")
+        self.notice = ["%s закончил бой: %s. +%d серебра, +%d опыта"
+                       % (CLASSES[BY_ID[b.tid]]["name"], "поражение", b.got_silver, b.got_xp), 8.0]
         self.battle = None
         self.audio.drive(None)
         store_save()
         self.go("menu")
 
     def run_away(self, dt):
-        """бои, из которых игрок вышел, идут дальше в обычном темпе"""
-        for item in self.away:
-            item[2] = min(0.4, item[2] + dt)
-        if self.away:  # за кадр считается один шаг одного боя, чтобы меню не тормозило
-            item = max(self.away, key=lambda it: it[2])
-            if item[2] >= 0.1 and item[0].result is None:
-                item[2] -= 0.1
-                item[0].update(0.1, (0, 0), None)
-        for item in self.away[:]:
-            b, save = item[0], item[1]
-            if b.result is not None:
-                self.away.remove(item)
-                save["away"].pop(b.tid, None)
-                word = {"win": "победа", "loss": "поражение", "draw": "ничья"}[b.result]
-                self.notice = ["%s закончил бой: %s. +%d серебра, +%d опыта"
-                               % (CLASSES[BY_ID[b.tid]]["name"], word, b.got_silver, b.got_xp), 8.0]
-                store_save()
-        live = {item[0].tid for item in self.away if item[1] is self.save}
+        """танки, оставшиеся «в бою» после прошлых версий, сразу возвращаются"""
         for tid, rec in list(self.save["away"].items()):
-            if tid not in live and time.time() >= rec["until"]:  # бой дошёл без нас: награда как за поражение
+            if rec:  # награда как за поражение
                 del self.save["away"][tid]
-                self.save["silver"] += rec["silver"]
-                self.save["tank_xp"][tid] = self.save["tank_xp"].get(tid, 0) + rec["xp"]
+                self.save["silver"] += rec.get("silver", 0)
+                self.save["tank_xp"][tid] = self.save["tank_xp"].get(tid, 0) + rec.get("xp", 0)
                 self.save["battles"] += 1
                 if tid in BY_ID:
                     self.notice = ["%s вернулся из боя: +%d серебра, +%d опыта"
-                                   % (CLASSES[BY_ID[tid]]["name"], rec["silver"], rec["xp"]), 8.0]
+                                   % (CLASSES[BY_ID[tid]]["name"], rec.get("silver", 0), rec.get("xp", 0)), 8.0]
                 store_save()
 
     def battle_frame(self, dt):
@@ -6445,14 +6428,9 @@ class Game:
                     self.perk_cards(b)
                 elif p.lives <= 0:
                     self.text(self.canvas, "Жизней не осталось", 40, (W / 2, 130), (240, 130, 100))
-            if not self.can_leave(b):
-                pass
-            elif len(self.away) < 2:
-                if self.button((W - 206, 10, 192, 46), "Выйти из боя", 30):
-                    self.leave_battle()
-                    return None
-            else:
-                self.text(self.canvas, "Уже два танка в боях", 22, (W - 110, 32))
+            if self.can_leave(b) and self.button((W - 206, 10, 192, 46), "Выйти из боя", 30):
+                self.leave_battle()
+                return None
         self.audio.drive(min(1.0, (abs(p.v) + abs(p.w) * 40) / p.speed) if p.alive else None)
         self.smooth(0, t1 - t0)
         self.smooth(1, time.perf_counter() - t1)
