@@ -8,7 +8,7 @@ source.include_exts = py,png,pem
 source.include_patterns = main.py,icon.png,presplash.png,cacert.pem
 source.exclude_dirs = docs,store,bin,.github
 # при каждом обновлении в магазине увеличивайте номер
-version = 12.4
+version = 12.5
 requirements = python3==3.10.14,hostpython3==3.10.14,pygame,openssl
 android.permissions = INTERNET
 orientation = landscape

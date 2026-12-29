@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""СТАЛЬНОЙ ОВРАГ 12.4: танковая аркада для Pydroid 3 (Android).
+"""СТАЛЬНОЙ ОВРАГ 12.5: танковая аркада для Pydroid 3 (Android).
 
 Запуск: установить pygame (Pip -> pygame), открыть этот файл и нажать Play.
 На компьютере: WASD - ехать, мышь - прицел и кнопки, пробел - огонь,
@@ -227,9 +227,22 @@ WHEELED = {4: "Hotchkiss EBR,Panhard EBR 75,Panhard EBR 90,Panhard EBR 105",
            1: "Sd.Kfz. 234,Luchs 8x8,Radpanzer 90,RKPz 90",
            0: "BA-11M,BTR-152K,BTR-60P,BTR-80A",
            2: "M8 Greyhound,T18E2 Boarhound,V-150 Commando,M1128"}
+# двухствольные тяжёлые танки с VII по X: отходят от тяжёлого танка VI уровня
+DOUBLES = ["ИС-2-II,ИС-6-II,ИС-4-II,СТ-II",
+           "VK 45.02 Zw,Tiger II Zw,E 75 Zw,E 100 Zw",
+           "M6A2 Twin,T29 Twin,T32 Twin,T110 Twin",
+           "TOG Twin,Caernarvon Twin,Conqueror Twin,FV215 Twin",
+           "ARL 44 Duo,AMX M4 Duo,AMX 65 Duo,AMX 50 B Duo",
+           "O-I Twin,Type 91 Twin,Type 95 Twin,Type 2605 Twin",
+           "WZ-110 II,WZ-111 II,WZ-114 II,WZ-5A II",
+           "Strv 42 Duo,Strv 74 Duo,Emil Duo,Kranvagn Duo"]
+SALVO_EXTRA = 4.0  # на столько дольше заряжаются стволы после залпа из двух
+BARREL_GAP = 2.0  # пауза между выстрелами по очереди
 # особые машины новых классов: (название, уровень, класс, нация, вид)
 SPECIAL = [("Panhard AML Lynx", 8, "w", 4, "premium"), ("M53/M55", 8, "a", 2, "premium"),
-           ("EBR 75 Mle 54", 7, "w", 4, "collector"), ("G.W. Mk. VI (e)", 6, "a", 1, "collector")]
+           ("EBR 75 Mle 54", 7, "w", 4, "collector"), ("G.W. Mk. VI (e)", 6, "a", 1, "collector"),
+           ("ИС-3-II", 8, "d", 0, "premium"), ("VK 90.01 Zw", 10, "d", 1, "premium"),
+           ("КВ-4-II", 8, "d", 0, "collector"), ("T57 Twin", 10, "d", 2, "collector")]
 
 
 # лёгкие танки и ПТ-САУ с III по X, по нациям
@@ -289,6 +302,11 @@ def build_tree():
         for n, (tid, name) in enumerate(arty):
             rows.append((tid, name, nation, 4 + n, "a", parent, "g2" if n else "e1"))  # у ПТ III два продолжения
             parent = tid
+        parent = heavy[3][0]  # двухствольные отходят от тяжёлого танка VI уровня
+        for n, name in enumerate(DOUBLES[nation].split(",")):
+            tid = "%s_d%d" % (CODES[nation], n)
+            rows.append((tid, name, nation, 7 + n, "d", parent, "g2" if n else "e2"))  # у ТТ VI два продолжения
+            parent = tid
         if nation in WHEELED:  # колёсные отходят от ветки лёгких танков и начинаются с VII уровня
             parent = light[3][0]
             for n, name in enumerate(WHEELED[nation].split(",")):
@@ -321,6 +339,9 @@ def make_spec(tid, name, nation, tier, kind, parent, need):
     wheeled = kind == "w"  # колёсный: очень быстрый лёгкий танк
     if wheeled:
         kind = "l"
+    double = kind == "d"  # двухствольный: тяжёлый танк с двумя орудиями
+    if double:
+        kind = "h"
     hp, dmg, speed, reload, turn, tturn, view, r, armor = {
         "l": (520, 75, 184, 1.8, 3.3, 4.4, 600, 20 + tier * 0.8, (0.9, 1.05, 1.35)),
         "m": (700, 115, 146 + tier * 3, 2.8, 2.7, 3.4, 540, 21 + tier * 0.9, (0.75, 1.0, 1.4)),
@@ -343,6 +364,8 @@ def make_spec(tid, name, nation, tier, kind, parent, need):
     if wheeled:
         spec.update(wheeled=True, role="колёсный танк", short="КТ", speed=speed * 1.42, turn=turn * 0.85,
                     hp=spec["hp"] * 0.82, armor=(1.05, 1.15, 1.4), view=view - 40)
+    if double:  # каждое орудие чуть слабее обычного, зато их два
+        spec.update(double=True, role="двухствольный тяжёлый танк", dmg=spec["dmg"] * 0.85, hp=spec["hp"] * 0.95)
     if kind == "a":  # дальность навесного огня и радиус взрыва
         spec.update(range=2900 + 200 * tier, blast=150 + 6 * tier)
     return spec
@@ -405,6 +428,8 @@ for _c in CLASSES:
         _c["speed"] *= ARTY_SPEED.get(_c["name"], 1.0)
     else:
         _c["reload"] = _n * shell_load(_c["dmg"], _c["kind"])  # барабан заряжают по снаряду
+    if _c.get("double"):  # перезарядка каждого ствола отдельно
+        _c["reload"], _c["gap"] = shell_load(_c["dmg"], "h") * 1.9, BARREL_GAP
     if _n > 1:
         _c["drum"], _c["gap"] = _n, 4.0 if _c["kind"] == "a" else 0.3 + 0.0035 * _c["dmg"]
     if _c["cat"] == "collector":
@@ -462,7 +487,7 @@ def all_modules(spec):
 # ряды дерева: лёгкие, средние, тяжёлые, ПТ, арта, колёсные и особые машины
 def tree_rows(nation):
     """высота веток: колёсные стоят прямо под лёгкими, арта — прямо под ПТ-САУ"""
-    order = ["l", "w", "m", "h", "t", "a"] if nation in WHEELED else ["l", "m", "h", "t", "a"]
+    order = ["l", "w", "m", "h", "d", "t", "a"] if nation in WHEELED else ["l", "m", "h", "d", "t", "a"]
     rows = {key: 150 + 70 * n for n, key in enumerate(order)}
     rows["x"] = rows["a"] + 80
     rows["2a"] = (rows["l"] + rows["m"]) // 2
@@ -476,7 +501,7 @@ def tree_row(c):
         return "x"
     if c["tier"] < 3:
         return "1" if c["tier"] == 1 else "2b" if c["id"].endswith("_2b") else "2a"
-    return "w" if c.get("wheeled") else c["kind"]
+    return "w" if c.get("wheeled") else "d" if c.get("double") else c["kind"]
 
 
 def children(tid):
@@ -904,7 +929,7 @@ if _private and "P4A_BOOTSTRAP" in os.environ:
 SAVE = os.path.join(FOLDER, "ovrag_save.json")  # сохранение прошлых версий
 ACCOUNTS_FILE = os.path.join(FOLDER, "ovrag_accounts.json")
 ACCOUNTS = None
-VERSION = "12.4"  # после обновления игра один раз просит войти заново
+VERSION = "12.5"  # после обновления игра один раз просит войти заново
 
 
 class CloudError(Exception):
@@ -1914,6 +1939,9 @@ def make_sprites(spec, color, marks=0):
     elif kind == "a":
         bw, barrel = max(6, r // 2), int(r * 2.3)
     offsets = (-bw, bw) if spec is BOSS else (0,)
+    if spec.get("double"):
+        bw = max(4, bw * 3 // 4)
+        offsets = (-bw + 1, bw - 1)
     for off in offsets:
         pygame.draw.rect(tur, (44, 48, 44), (cx, cy - bw // 2 + off, barrel, bw))
         pygame.draw.rect(tur, (28, 30, 28), (cx + barrel - r // 4, cy - bw // 2 - 2 + off, r // 3, bw + 4))
@@ -2109,6 +2137,7 @@ class Tank:
         self.back = False
         self.driving = False
         self.cool = self.total = 1.0
+        self.guns, self.salvo, self.gap = [1.0, 1.0], False, 0.0  # два ствола двухствольного танка
         self.drum = self.loaded = self.spec.get("drum", 0)
         self.protect = 0.0  # защита сразу после возрождения
         self.fast, self.quick, self.keen = 1.0, 1.0, 1.0  # прибавки от снаряжения
@@ -2135,6 +2164,10 @@ class Tank:
         self.stuck = 0
         self.reverse = 0.0
         self.respawn = 0.0
+
+    def gun_wait(self):
+        """сколько ждать до выстрела двухствольному: залпу нужны оба ствола, очереди — любой"""
+        return max(max(self.guns) if self.salvo else min(self.guns), self.gap)
 
     def mobility(self):
         """множители скорости и поворота корпуса"""
@@ -2527,6 +2560,9 @@ class Battle:
             return
         slow = 1.0 if t.team == 0 or self.mode in ("capture", "team", "revive", "ffa") else self.diff[2]
         t.cool = t.reload * slow * t.reload_factor()
+        if t.spec.get("double"):
+            self.fire_double(t, slow)
+            return
         if t.drum:
             if t.loaded <= 0:
                 t.loaded = t.drum
@@ -2542,12 +2578,37 @@ class Battle:
             t.blast_cool = 40.0
         self.launch(t, kind, blast)
 
-    def launch(self, t, kind, blast=False):
+    def fire_double(self, t, slow):
+        reload = t.reload * slow * t.reload_factor()
+        salvo = t.salvo
+        if not t.player:  # боты бьют залпом, когда готовы оба ствола, и то не всегда
+            salvo = max(t.guns) <= 0 and random.random() < 0.5
+        if salvo:
+            barrels = (0, 1)
+            t.guns = [reload + SALVO_EXTRA, reload + SALVO_EXTRA]
+        else:
+            barrels = (0,) if t.guns[0] <= t.guns[1] else (1,)
+            t.guns[barrels[0]] = reload
+        t.gap = BARREL_GAP
+        t.cool = t.total = t.gun_wait()
+        t.queue, t.queue_t = t.spec.get("burst", 1) - 1 + ("doublet" in t.perks), 0.22
+        for i in barrels:
+            self.launch(t, self.take_ammo() if t.player else 0, side=(-1, 1)[i])
+
+    def toggle_salvo(self):
+        p = self.player
+        if p.alive and p.spec.get("double"):
+            p.salvo = not p.salvo
+            p.cool = p.total = max(0.0, p.gun_wait())
+            self.say("Залп из двух орудий" if p.salvo else "Огонь по очереди", 1.5)
+
+    def launch(self, t, kind, blast=False, side=0):
         t.fired = 2.5
         if t.player:
             self.stats["shots"] += 1
         a = t.turret + random.uniform(-t.spread(), t.spread())
         mx, my = t.x + math.cos(a) * t.r * 1.7, t.y + math.sin(a) * t.r * 1.7
+        mx, my = mx - math.sin(a) * side * t.r * 0.3, my + math.cos(a) * side * t.r * 0.3
         if self.tile_at(mx, my) in (ROCK, HOUSE):
             mx, my = t.x, t.y
         arty = t.spec["kind"] == "a"
@@ -2704,6 +2765,7 @@ class Battle:
         elif kind == "ШКВАЛ":
             t.buff["rapid"] = 5.0
             t.cool = min(t.cool, 0.3)
+            t.guns = [min(g, 0.3) for g in t.guns]
         elif kind == "ЩИТ":
             t.buff["shield"] = 4.0
         elif kind == "ДЫМ":
@@ -2966,6 +3028,7 @@ class Battle:
         else:
             p.quick = 0.7
             p.cool *= 0.7
+            p.guns = [g * 0.7 for g in p.guns]
         self.extra_left, self.extra_cool = 8.0, 45.0
         self.say(EXTRAS[self.extra][0] + "!", 1.5)
         self.sound("fix")
@@ -3510,6 +3573,10 @@ class Battle:
         p = self.player
         for t in self.tanks:
             t.cool -= dt
+            if t.spec.get("double"):
+                t.guns = [g - dt for g in t.guns]
+                t.gap -= dt
+                t.cool = t.gun_wait()
             if t.drum and t.cool < -t.reload:  # давно не стреляли: барабан дозаряжен
                 t.loaded = t.drum
             t.fired -= dt
@@ -4603,6 +4670,14 @@ FPS %d  расчёты %d  рисование %d  экран %d мс  %s~FPS %d 
 артиллерия %s~artillery %s~артилерія %s~Artillerie %s~artillerie %s~artillería %s~artilharia %s~artyleria %s
 колёсный танк~wheeled tank~колісний танк~Radpanzer~char à roues~carro de ruedas~tanque sobre rodas~czołg kołowy
 колёсный танк %s~wheeled tank %s~колісний танк %s~Radpanzer %s~char à roues %s~carro de ruedas %s~tanque sobre rodas %s~czołg kołowy %s
+двухствольный тяжёлый танк~twin-gun heavy tank~двоствольний важкий танк~Doppelrohr-Panzer~char lourd bicanon~pesado de dos cañones~pesado de dois canhões~ciężki dwulufowy
+двухствольный тяжёлый танк %s~twin-gun heavy tank %s~двоствольний важкий танк %s~Doppelrohr-Panzer %s~char lourd bicanon %s~pesado de dos cañones %s~pesado de dois canhões %s~ciężki dwulufowy %s
+залп~salvo~залп~Salve~salve~salva~salva~salwa
+по 1~single~по 1~einzeln~1 par 1~de 1 en 1~1 a 1~po 1
+ОК~OK~ОК~OK~OK~OK~OK~OK
+Залп из двух орудий~Firing both guns~Залп з двох гармат~Salve aus beiden Rohren~Salve des deux canons~Salva de los dos cañones~Salva dos dois canhões~Salwa z obu dział
+Огонь по очереди~Alternating fire~Вогонь по черзі~Abwechselndes Feuer~Tir alterné~Fuego alterno~Fogo alternado~Ogień na zmianę
+После залпа, с~After salvo, s~Після залпу, с~Nach Salve, s~Après salve, s~Tras salva, s~Após salva, s~Po salwie, s
 Арта~SPG~Арта~SFL~Art.~Art.~Art.~Art.
 КТ~WT~КТ~RP~CR~CR~CR~CK
 По вам бьёт артиллерия!~Artillery is targeting you!~По вас б'є артилерія!~Artilleriebeschuss auf dich!~L'artillerie vous vise !~¡La artillería te apunta!~A artilharia mira em você!~Artyleria strzela w ciebie!
@@ -4887,12 +4962,16 @@ class Game:
             return
         for role, (bx, by), rad in BUTTONS:
             if math.hypot(x - bx, y - by) < rad and not (role == "skill" and b.mode != "revive") \
-                    and not (role == "sight" and b.player.spec["kind"] != "a"):
+                    and not (role == "sight" and b.player.spec["kind"] != "a"
+                             and not b.player.spec.get("double")):
                 f["role"] = role
                 if role == "fire":
                     self.shoot()
-                elif role == "sight":
-                    b.open_arty_map()
+                elif role == "sight":  # у арты это прицел, у двухствольного переключатель огня
+                    if b.player.spec.get("double"):
+                        b.toggle_salvo()
+                    else:
+                        b.open_arty_map()
                 elif role == "med":
                     b.medkit()
                 elif role == "kit":
@@ -5440,11 +5519,14 @@ class Game:
         st = stats_of(spec, mods, equip, self.save["crew"].get(spec["kind"], {}))
         front, side, rear = spec["armor"]
         volley, shells = spec.get("burst", 1), spec.get("drum", 1)
+        if spec.get("double"):
+            volley = 2
         cycle = st["reload"] + (shells - 1) * spec.get("gap", 0)
         # название, значение, чем больше тем лучше, формат
         return [("Прочность", int(st["hp"]), True, "%d"), ("Урон", int(st["dmg"]), True, "%d"),
                 ("Перезарядка, с", st["reload"], False, "%.2f"),
-                ("Между выстрелами, с", spec.get("gap"), False, "%.2f"),  # только у барабана
+                ("Между выстрелами, с", spec.get("gap"), False, "%.2f"),  # у барабана и двух стволов
+                ("После залпа, с", st["reload"] + SALVO_EXTRA if spec.get("double") else None, False, "%.2f"),
                 ("Урон в минуту", int(st["dmg"] * volley * shells * 60 / cycle), True, "%d"),
                 ("Защита лба, %", int(round((1.15 - front) * 100)), True, "%d"),
                 ("Защита борта, %", int(round((1.15 - side) * 100)), True, "%d"),
@@ -6191,6 +6273,14 @@ class Game:
             self.drum_icons(p.loaded or (p.drum if ready else 0), p.drum)
         if p.spec["kind"] == "a":
             self.round_button(SIGHT_AT, 42, (60, 130, 170), True, 0, "ПРИЦЕЛ")
+        elif p.spec.get("double"):
+            self.round_button(SIGHT_AT, 42, (190, 100, 40) if p.salvo else (60, 130, 170), True, 0,
+                              "залп" if p.salvo else "по 1")
+            for i, left in enumerate(p.guns):  # перезарядка каждого ствола
+                x, y = SIGHT_AT[0] - 46 + i * 48, SIGHT_AT[1] - 70
+                pygame.draw.rect(self.canvas, (50, 160, 80) if left <= 0 else (70, 60, 50), (x, y, 44, 22),
+                                 border_radius=5)
+                self.text(self.canvas, "ОК" if left <= 0 else "%.1f" % left, 20, (x + 22, y + 11))
         for pos, keys, cool, label in ((KIT_AT, PARTS, b.kit_cool, "РЕМ"), (MED_AT, CREWMEN, b.med_cool, "АПТ")):
             need = any(p.state[k] for k in keys)
             self.round_button(pos, 42, (70, 150, 90) if need else (100, 112, 100), cool <= 0, 1 - cool / 30, label,
