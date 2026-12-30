@@ -500,6 +500,50 @@ def facet(rel):
     return 1, abs(abs(rel) - math.pi / 2)
 
 
+# где что стоит внутри корпуса: (вперёд, вправо) в долях размера танка
+PART_NAMES = {"gun": "Орудие", "turret": "Башня", "engine": "Двигатель", "tracks": "Гусеницы",
+              "ammo": "Боеукладка", "commander": "Командир", "gunner": "Наводчик", "driver": "Мехвод",
+              "loader": "Заряжающий"}
+HIT_WIDTH, HIT_DEPTH = 0.28, 1.4  # насколько близко должен пройти снаряд и как глубоко он заходит
+FIRE_CHANCE, FIRE_TIME, FIRE_DPS = 0.2, 10.0, 0.02  # пожар: шанс, секунды, доля прочности в секунду
+
+
+def module_layout(spec):
+    """у каждой машины своя компоновка: у каждого модуля и танкиста постоянное место"""
+    rng = random.Random(zlib.crc32(("компоновка " + spec["id"]).encode("utf-8")))
+    m = rng.choice((-1, 1))  # зеркальная компоновка
+    front_engine = rng.random() < (0.6 if spec.get("wheeled") or spec["kind"] == "a" else 0.15)
+    places = dict(turret=(0.12, 0.0), gunner=(0.2, 0.52 * m), commander=(-0.22, -0.46 * m), loader=(-0.22, 0.46 * m))
+    if front_engine:
+        places.update(gun=(0.86, 0.0), engine=(0.52, 0.42 * m), driver=(0.52, -0.42 * m), ammo=(-0.74, 0.0))
+    else:
+        rack = rng.choice(((0.54, 0.44 * m), (-0.46, 0.0)))
+        places.update(gun=(0.86, 0.0), engine=(-0.82, 0.0), driver=(0.52, -0.44 * m), ammo=rack)
+    places = {k: (u + rng.uniform(-0.05, 0.05), v + rng.uniform(-0.05, 0.05)) for k, (u, v) in places.items()}
+    places["tracks"] = (0.0, 0.95)  # гусеницы идут по обоим бортам
+    return places
+
+
+def path_hits(places, start, way):
+    """что лежит на пути снаряда внутри танка, по порядку; start и way — в осях корпуса"""
+    found = []
+    (u0, v0), (du, dv) = start, way
+    for key, (u, v) in places.items():
+        if key == "tracks":
+            for side in (-0.95, 0.95):
+                if abs(dv) > 0.05:
+                    d = (side - v0) / dv
+                    if 0 <= d <= HIT_DEPTH and abs(u0 + du * d) <= 1.0:
+                        found.append((d, key))
+                elif abs(v0 - side) < 0.2:
+                    found.append((0.0, key))
+            continue
+        d = (u - u0) * du + (v - v0) * dv
+        if -0.2 <= d <= HIT_DEPTH and abs((u - u0) * dv - (v - v0) * du) <= HIT_WIDTH:
+            found.append((d, key))
+    return [key for _, key in sorted(found)]
+
+
 LIGHTS = ((235, 70, 55), (240, 200, 60), (90, 220, 100))
 BY_ID = {c["id"]: i for i, c in enumerate(CLASSES)}
 BOSS = dict(cat="", id="boss", name="Колосс", nation=0, tier=4, kind="h", role="босс", short="", hp=6500 * HP_SCALE, speed=74, turn=1.2,
@@ -2282,6 +2326,8 @@ class Tank:
         self.guns, self.salvo, self.gap = [1.0, 1.0], False, 0.0  # два ствола двухствольного танка
         self.drum = self.loaded = self.spec.get("drum", 0)
         self.mm = armor_mm(self.spec)
+        self.layout = module_layout(self.spec)
+        self.burning, self.burn_tick, self.burn_by, self.ext_cool = 0.0, 0.0, None, 0.0
         self.rammed = {}  # когда с кем в последний раз сталкивались
         self.protect = 0.0  # защита сразу после возрождения
         self.fast, self.quick, self.keen = 1.0, 1.0, 1.0  # прибавки от снаряжения
@@ -2303,6 +2349,7 @@ class Tank:
         self.path = []
         self.think = random.random() * 0.6
         self.target = None
+        self.prey = None  # за кем едет бот в выживании и боссе
         self.goal = None
         self.error = 0.0
         self.stuck = 0
@@ -3011,16 +3058,80 @@ class Battle:
                     if math.hypot(cx - x, cy - y) < radius + 25:
                         self.hit_crate(c, r)
 
-    def crit(self, t, zone, src, chance):
-        """повреждение модуля или ранение танкиста"""
-        if not t.alive or t.spec is BOSS or self.result is not None or random.random() > chance * (1 + src.perk("crit")):
+    def inside(self, t, s):
+        """модули и танкисты на пути снаряда s внутри танка t"""
+        speed = math.hypot(s[2], s[3]) or 1
+        c, n = math.cos(t.angle), math.sin(t.angle)
+        dx, dy = s[2] / speed, s[3] / speed
+        way = (dx * c + dy * n, -dx * n + dy * c)
+        px, py = (s[0] - t.x) / t.r, (s[1] - t.y) / t.r
+        start = [px * c + py * n, -px * n + py * c]
+        # точка входа — на краю танка, а не там, где снаряд оказался в этот кадр
+        along = start[0] * way[0] + start[1] * way[1]
+        off = max(0.0, 1.0 - (start[0] ** 2 + start[1] ** 2 - along ** 2))
+        back = along + math.sqrt(off)
+        return path_hits(t.layout, (start[0] - way[0] * back, start[1] - way[1] * back), way)
+
+    def ignite(self, t, src):
+        """попадание в двигатель может поджечь танк"""
+        if not t.alive or t.spec is BOSS or t.burning > 0 or random.random() >= FIRE_CHANCE:
             return
+        t.burning, t.burn_tick, t.burn_by = FIRE_TIME, 1.0, src
+        if t.player:
+            self.say("Пожар! Нажмите ОГН", 3.0)
+        elif src.player:
+            self.texts.append([t.x, t.y - 62, "Пожар!", (255, 150, 60), 1.4])
+
+    def burn(self, t, dt):
+        """огонь отнимает прочность раз в секунду, пока не потушат или не догорит"""
+        t.ext_cool -= dt
+        if t.burning <= 0:
+            return
+        t.burning -= dt
+        t.burn_tick -= dt
+        if random.random() < dt * 20:
+            self.burst(t.x, t.y, 3, random.choice(((255, 120, 30), (255, 190, 60), (90, 80, 70))), 70, 0.7)
+        if not t.player and t.ext_cool <= 0 and t.burning < FIRE_TIME - 4:  # боты тушат не сразу
+            t.burning, t.ext_cool = 0.0, 30.0
+            return
+        if t.burn_tick > 0 or self.result is not None:
+            return
+        t.burn_tick += 1.0
+        src = t.burn_by
+        amount = min(int(t.maxhp * FIRE_DPS), int(math.ceil(t.hp)))
+        t.hp -= amount
+        src.dealt += amount
+        if t.player:
+            self.stats["taken"] += amount
+        if t.player or src.player:
+            self.texts.append([t.x, t.y - 40, "-%d %s" % (amount, "огонь"), (255, 140, 50), 1.0])
+        if t.hp < 1:
+            self.kill(t, src)
+
+    def extinguish(self):
+        p = self.player
+        if not p.alive or p.ext_cool > 0:
+            return
+        if p.burning <= 0:
+            self.say("Танк не горит", 1.2)
+            return
+        p.burning, p.ext_cool = 0.0, 30.0
+        self.say("Пожар потушен", 1.5)
+        self.sound("fix")
+
+    def crit(self, t, zone, src, chance):
+        """взрыв задевает случайный модуль или танкиста с этой стороны"""
         keys = list(ZONES[zone])
-        key = random.choices(keys, [ZONES[zone][k] for k in keys])[0]
+        self.damage_part(t, random.choices(keys, [ZONES[zone][k] for k in keys])[0], src, chance)
+
+    def damage_part(self, t, key, src, chance):
+        """повреждение модуля или ранение танкиста; True, если досталось"""
+        if not t.alive or t.spec is BOSS or self.result is not None or random.random() > chance * (1 + src.perk("crit")):
+            return False
         old = t.state[key]
         worst = 2 if key in PARTS else 1  # танкиста можно только ранить
         if old >= worst:
-            return
+            return False
         # боеукладка сначала только повреждается; сломать её можно вторым попаданием
         new = min(worst, old + (1 if key == "ammo" or random.random() > 0.25 else 2))
         t.state[key] = new
@@ -3034,7 +3145,7 @@ class Battle:
             if self.last_stand(t):
                 t.state[key] = 1
                 t.hp = 1
-                return
+                return True
             self.burst(t.x, t.y, 40, (255, 200, 60), 340, 0.9)
             left = int(math.ceil(t.hp))
             t.hp = 0
@@ -3043,6 +3154,7 @@ class Battle:
                 self.stats["taken"] += left
             self.kill(t, src)
             self.say("%s: %s" % ("Ваш танк" if t.player else t.name, BROKEN_TEXT["ammo"]))
+        return True
 
     def heal(self, t, dt):
         """экипажи чинят сломанное сами, но только до жёлтого; боты со временем долечивают всё"""
@@ -3082,8 +3194,8 @@ class Battle:
         if not pierced:
             if kind != 2:
                 self.bounce(s, t, src, dmg, "Не пробил!", "nopen")
-                if zone != "front":
-                    self.crit(t, "side", src, 0.15)
+                if "tracks" in self.inside(t, s):
+                    self.damage_part(t, "tracks", src, 0.25)
                 return
             dmg *= HE_LEFT  # фугас бьёт и без пробития, но слабо
         self.burst(s[0], s[1], 10, (255, 170, 70), 200, 0.35)
@@ -3094,7 +3206,12 @@ class Battle:
         roll = 1.2 if random.random() < src.perk("fortune") else random.uniform(0.88, 1.12)
         self.hurt(t, dmg * roll, src, label)
         if pierced:
-            self.crit(t, zone, src, 0.7 if kind == 2 else 0.45)  # фугас чаще ломает модули
+            path = self.inside(t, s)
+            if "engine" in path:
+                self.ignite(t, src)
+            for key in path:  # фугас чаще ломает модули
+                if self.damage_part(t, key, src, 0.65 if kind == 2 else 0.5):
+                    break
         if splash:
             self.explode(s[0], s[1], splash, s[7] * (0.6 if kind == 2 else 0.45), src, skip=t)
 
@@ -3335,7 +3452,13 @@ class Battle:
             return None
 
         def score(e):  # ближний, подбитый и уже выбранный интереснее
-            return math.hypot(e.x - t.x, e.y - t.y) + e.hp / e.maxhp * 250 - (140 if e is t.target else 0)
+            extra = 0
+            if self.mode in ("waves", "boss"):  # цели разбирают между собой, а не все на одну
+                extra = 170 * sum(1 for o in self.tanks if o is not t and o.alive and o.team == t.team
+                                  and o.target is e)
+                if e.player:
+                    extra += 130
+            return math.hypot(e.x - t.x, e.y - t.y) + e.hp / e.maxhp * 250 - (140 if e is t.target else 0) + extra
         return min(seen, key=score)
 
     def choose_goal(self, t):
@@ -3362,13 +3485,16 @@ class Battle:
                                         CENTER[1] + random.uniform(-1300, 1300), 100)
             return
         if self.mode in ("waves", "boss"):
-            p = self.player
             enemies = [e for e in self.tanks if e.team != t.team and e.alive]
-            if t.team == 0 and p.alive and p.player and not t.player:  # союзники держатся рядом с вами
-                t.goal = self.open_spot(p.x, p.y, 420)
-            elif enemies:  # идём на ближайшего живого противника, а не к месту чьей-то гибели
-                e = min(enemies, key=lambda e: math.hypot(e.x - t.x, e.y - t.y))
-                t.goal = self.open_spot(e.x, e.y, 200 if t.team else 300)
+            if enemies:  # каждый выбирает своего противника и не ходит за игроком хвостом
+                def far(e):
+                    mates = sum(1 for o in self.tanks
+                                if o is not t and o.alive and o.team == t.team and o.prey is e)
+                    return math.hypot(e.x - t.x, e.y - t.y) + 700 * mates + (500 if e.player else 0)
+                e = t.prey = min(enemies, key=far)
+                side = (self.tanks.index(t) % 3 - 1) * 0.9  # подходят с разных сторон
+                a = math.atan2(t.y - e.y, t.x - e.x) + side
+                t.goal = self.open_spot(e.x + math.cos(a) * 260, e.y + math.sin(a) * 260, 140)
             return
         if kind == "a":  # арта держится в тылу
             if not t.goal or math.hypot(t.goal[0] - t.x, t.goal[1] - t.y) < 120:
@@ -3565,6 +3691,7 @@ class Battle:
             elif t.team == 0:
                 t.hp = min(t.maxhp, t.hp + t.maxhp * 0.5)
                 t.state = dict.fromkeys(t.state, 0)
+                t.burning = 0.0
         self.tanks = [t for t in self.tanks if t.team == 0]
         count = min(6, 1 + (self.wave + 1) // 2 + (self.wave > 5))
         tier = max(1, self.tier - (self.wave < 4))
@@ -3757,6 +3884,7 @@ class Battle:
             t.blast_cool -= dt
             if t.alive:
                 self.heal(t, dt)
+                self.burn(t, dt)
                 if t.perks and t.hp < t.maxhp:
                     t.hp = min(t.maxhp, t.hp + t.maxhp * t.perk("regen") * dt)
             if self.mode == "revive":
@@ -4187,7 +4315,8 @@ SKILL_AT = (W - 298, H - 52)
 SIGHT_ZOOM = 0.5  # в прицеле арты поле видно вдвое шире
 ARTY_CLOSE = (8, H - 78, 112, 62)
 SIGHT_AT = (W - 180, H - 272)
-BUTTONS = [("fire", FIRE_AT, 66), ("med", MED_AT, 46), ("kit", KIT_AT, 44), ("ammo", AMMO_AT, 44), ("extra", EXTRA_AT, 44), ("skill", SKILL_AT, 44), ("sight", SIGHT_AT, 44)]
+EXT_AT = (W - 60, H - 326)
+BUTTONS = [("fire", FIRE_AT, 66), ("med", MED_AT, 46), ("kit", KIT_AT, 44), ("ammo", AMMO_AT, 44), ("extra", EXTRA_AT, 44), ("skill", SKILL_AT, 44), ("sight", SIGHT_AT, 44), ("ext", EXT_AT, 44)]
 
 
 # ---------------------------------------------------------------- языки
@@ -4678,6 +4807,21 @@ TRANSLATIONS = """
 таран~ramming~таран~Rammen~bélier~embestida~abalroamento~taranowanie
 +%d зол.~+%d gold~+%d зол.~+%d Gold~+%d or~+%d oro~+%d ouro~+%d zł.
 +%d сер.~+%d silver~+%d срібла~+%d Silber~+%d argent~+%d plata~+%d prata~+%d sr.
+Орудие~Gun~Гармата~Kanone~Canon~Cañón~Canhão~Działo
+Башня~Turret~Башта~Turm~Tourelle~Torreta~Torre~Wieża
+Двигатель~Engine~Двигун~Motor~Moteur~Motor~Motor~Silnik
+Гусеницы~Tracks~Гусениці~Ketten~Chenilles~Orugas~Lagartas~Gąsienice
+Боеукладка~Ammo rack~Боєукладка~Munitionslager~Soute~Munición~Paiol~Amunicja
+Мехвод~Driver~Мехвод~Fahrer~Pilote~Conductor~Motorista~Kierowca
+Пожар! Нажмите ОГН~Fire! Press EXT~Пожежа! Натисніть ВОГ~Feuer! LÖSCH drücken~Incendie ! Appuyez sur EXT~¡Fuego! Pulsa EXT~Fogo! Toque em EXT~Pożar! Naciśnij GAŚ
+Пожар!~Fire!~Пожежа!~Feuer!~Incendie !~¡Fuego!~Fogo!~Pożar!
+Танк не горит~Tank is not on fire~Танк не горить~Panzer brennt nicht~Le char ne brûle pas~El tanque no arde~O tanque não está em chamas~Czołg się nie pali
+Пожар потушен~Fire put out~Пожежу загашено~Feuer gelöscht~Incendie éteint~Fuego apagado~Fogo apagado~Pożar ugaszony
+огонь~fire~вогонь~Feuer~feu~fuego~fogo~ogień
+ОГН~EXT~ВОГ~LÖSCH~EXT~EXT~EXT~GAŚ
+Схема~Layout~Схема~Aufbau~Schéma~Esquema~Esquema~Schemat
+перед~front~перед~vorne~avant~frente~frente~przód
+Попал по месту — можешь повредить~Hit the spot to damage it~Влучиш у місце — можеш пошкодити~Triff die Stelle, um sie zu beschädigen~Touchez l'endroit pour l'endommager~Acierta el sitio para dañarlo~Acerte o local para danificar~Traf w miejsce, by uszkodzić
 Продать~Sell~Продати~Verkaufen~Vendre~Vender~Vender~Sprzedaj
 Точно?~Sure?~Точно?~Sicher?~Sûr ?~¿Seguro?~Certeza?~Na pewno?
 Защита борта, %~Side armor, %~Захист борту, %~Seitenschutz, %~Blindage latéral, %~Blindaje lateral, %~Blindagem lateral, %~Pancerz bok, %
@@ -4920,6 +5064,7 @@ TR.names = {c["name"] for c in ALL if c["name"] != "Колосс"}
 class Game:
     def __init__(self):
         self.selling = None  # танк, продажу которого нужно подтвердить
+        self.scheme = False  # в ангаре вместо характеристик показана компоновка
         try:
             pygame.mixer.pre_init(Audio.RATE, -16, 1, 1024)
         except pygame.error:
@@ -5180,6 +5325,8 @@ class Game:
                     b.medkit()
                 elif role == "kit":
                     b.repair()
+                elif role == "ext":
+                    b.extinguish()
                 elif role == "skill":
                     b.use_skill(b.player)
                 elif role == "extra":
@@ -5751,6 +5898,11 @@ class Game:
         """характеристики выбранного модуля или танка и насколько они лучше или хуже"""
         s = self.canvas
         pygame.draw.rect(s, (24, 28, 26), (648, 66, 306, 404), border_radius=10)
+        if self.button((868, 70, 82, 30), "Схема", 20, self.scheme):
+            self.scheme = not self.scheme
+        if self.scheme:
+            self.scheme_panel(CLASSES[BY_ID[self.sel[1]]] if self.sel[0] == "tank" else spec)
+            return
         current = self.stat_rows(spec, self.installed(spec))
         kind, key = self.sel
         new = None
@@ -5775,7 +5927,7 @@ class Game:
         noted = CLASSES[BY_ID[key]] if kind == "tank" else spec
         if noted.get("drum"):
             note += ", барабан: %d" % noted["drum"]
-        self.text(s, title, 30, (660, 84), (240, 214, 90), "midleft")
+        self.text(s, title, 30, (660, 84), (240, 214, 90), "midleft", maxw=200)
         self.text(s, note, 19, (660, 106), (180, 186, 170), "midleft", maxw=286)
         rows = [(row, new[n][1] if new else row[1]) for n, row in enumerate(current)]
         rows = [(row, shown) for row, shown in rows if row[1] is not None or shown is not None]
@@ -5792,6 +5944,25 @@ class Game:
                 pygame.draw.polygon(s, color, tri)
                 self.text(s, fmt % abs(diff), 20, (948, y), color, "midright")
             s.fill((60, 66, 58), (660, y + step // 2 - 2, 280, 2))
+
+    def scheme_panel(self, spec):
+        """вид сверху: где у танка стоят модули и сидит экипаж"""
+        s = self.canvas
+        self.text(s, spec["name"], 30, (660, 84), (240, 214, 90), "midleft", maxw=200)
+        self.text(s, "перед", 18, (801, 112), (180, 186, 170))
+        cx, cy, half_w, half_h = 801, 292, 118, 150
+        for side in (-1, 1):
+            pygame.draw.rect(s, (52, 56, 50), (cx + side * half_w - 14, cy - half_h - 8, 28, half_h * 2 + 16),
+                             border_radius=10)
+        pygame.draw.rect(s, (70, 82, 62), (cx - half_w + 10, cy - half_h, half_w * 2 - 20, half_h * 2),
+                         border_radius=14)
+        for key, (u, v) in module_layout(spec).items():
+            for side in ((-1, 1) if key == "tracks" else (1,)):
+                x, y = int(cx + v * side * half_w), int(cy - u * half_h)
+                draw_part(s, key, x, y - 6, (236, 238, 224))
+                if key != "tracks" or side > 0:
+                    self.text(s, PART_NAMES[key], 17, (min(x, 916), y + 17), (240, 214, 90))
+        self.text(s, "Попал по месту — можешь повредить", 18, (801, 458), (180, 186, 170), maxw=290)
 
     def action_bar(self, spec):
         """большая кнопка действия для выбранного модуля или танка"""
@@ -6525,6 +6696,8 @@ class Game:
             need = any(p.state[k] for k in keys)
             self.round_button(pos, 42, (70, 150, 90) if need else (100, 112, 100), cool <= 0, 1 - cool / 30, label,
                               None if cool <= 0 else "%d" % math.ceil(cool))
+        self.round_button(EXT_AT, 40, (220, 90, 40) if p.burning > 0 else (100, 112, 100), p.ext_cool <= 0,
+                          1 - p.ext_cool / 30, "ОГН", None if p.ext_cool <= 0 else "%d" % math.ceil(p.ext_cool))
         if b.mode == "revive":
             self.round_button(SKILL_AT, 40, (60, 120, 200), p.skill_cool <= 0,
                               1 - max(0, p.skill_cool) / SKILLS[p.skill], p.skill,
