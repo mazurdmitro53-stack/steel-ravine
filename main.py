@@ -2379,161 +2379,440 @@ def draw_symbol(surf, nation, x, y, r):
         circle(surf, (250, 210, 60), (x, y), max(1, r // 2))
 
 
+# ---------------------------------------------------------------- облик настоящих машин
+# башня, смещение, размер башни, длина и толщина ствола, дульный тормоз, длина и ширина корпуса, нос, приметы
+LOOK_KEYS = ("turret", "pos", "rad", "barrel", "bw", "muzzle", "length", "width", "nose", "extra")
+
+
+def _look(turret, pos, rad, barrel, bw, muzzle, length, width, nose, extra=""):
+    return dict(zip(LOOK_KEYS, (turret, pos, rad, barrel, bw, muzzle, length, width, nose, extra.split())))
+
+
+# строка: облик, затем все машины, которые так выглядят; третье — оценка красоты от 1 (F) до 9 (S+++)
+LOOK_TABLE = (
+    # СССР
+    (_look("tiny", .05, .36, 1.25, .16, 0, 1.9, 1.45, "flat", "tail"), "МС-1", 3),
+    (_look("cone", .05, .42, 1.55, .17, 0, 2.2, 1.5, "wedge", "fenders"), "БТ-7|А-20", 6),
+    (_look("round", -.1, .42, 1.5, .17, 0, 2.15, 1.55, "flat", "fenders"), "Т-26|T-26 (кит.)|T-26G|Vickers Mk.E", 4),
+    (_look("round", .1, .46, 1.65, .18, 0, 2.15, 1.6, "slope", "fenders"), "Т-46|Т-50|МТ-25", 4),
+    (_look("dome", -.05, .5, 1.7, .2, 1, 2.25, 1.65, "slope", "cyl"), "ЛТТБ", 5),
+    (_look("dome", .02, .52, 2.0, .19, 2, 2.5, 1.65, "boat", "fume"), "ПТ-76|Type 62|WZ-131G|WZ-132|WZ-132A|WZ-132-1|WZ-132-1 GF|59-16|WZ-131 Z", 5),
+    (_look("flat", .05, .66, 2.25, .2, 1, 2.3, 1.75, "slope", "cyl fume"), "Т-54 обл.|Т-100 ЛТ", 7),
+    (_look("tiger", .12, .5, 1.3, .24, 0, 2.3, 1.7, "flat", "twins fenders"), "Т-28|Т-35", 7),
+    (_look("hex", .2, .6, 1.8, .2, 0, 2.4, 1.85, "slope", "cyl wide"), "Т-34|Type T-34", 8),
+    (_look("t34", .18, .68, 2.15, .23, 0, 2.4, 1.85, "slope", "cyl wide mg"), "Т-34-85|Т-34-88|Т-43|T-34-1|T-34-2|Type 58", 9),
+    (_look("t34", .08, .7, 2.35, .24, 1, 2.5, 1.85, "slope", "cyl fenders"), "Т-44|Т-44-100|T-34-3", 7),
+    (_look("flat", .15, .76, 2.45, .25, 1, 2.45, 1.9, "slope", "cyl fenders"), "Т-54 обр.1|Т-54|Type 59|WZ-120|T-34-2G", 8),
+    (_look("flat", .1, .8, 2.65, .26, 0, 2.55, 1.9, "slope", "cyl fenders fume"), "Т-62А|121|121B|Объект 907", 9),
+    (_look("box", .05, .6, 1.5, .34, 2, 2.3, 1.75, "flat", "fenders"), "КВ-2", 7),
+    (_look("hex", .08, .6, 1.95, .24, 0, 2.55, 1.75, "flat", "fenders tools"), "КВ-1|КВ-1С|КВ-85|КВ-1 (кит.)|T1 Heavy", 6),
+    (_look("t34", .14, .66, 2.3, .26, 2, 2.55, 1.8, "slope", "fenders cyl"), "ИС|IS-2 (кит.)|110", 7),
+    (_look("pan", .12, .8, 2.45, .28, 2, 2.6, 1.95, "pike", "cyl mg"), "ИС-3|ИС-5|WZ-111|112|ИС-3-II|WZ-110 II", 9),
+    (_look("pan", .05, .74, 2.6, .27, 2, 2.7, 1.9, "pike", "fenders cyl"), "Т-10|113|ИС-4-II|WZ-111 II|WZ-114 II|WZ-5A II", 7),
+    (_look("pan", -.05, .82, 2.9, .3, 2, 2.85, 1.95, "pike", "fenders mg fume"), "ИС-7", 9),
+    (_look("round", -.15, .74, 2.6, .28, 1, 2.75, 1.95, "pike", "skirts cyl"), "Объект 260", 9),
+    (_look("t34", .05, .7, 2.3, .28, 2, 2.6, 1.85, "slope", "fenders"), "ИС-2-II|ИС-6-II|СТ-II|КВ-4-II", 6),
+    # СССР: самоходки
+    (_look("cab_mid", 0, .5, 1.9, .2, 0, 2.2, 1.6, "slope", "open"), "СУ-76|SU-76 (кит.)", 4),
+    (_look("cab_front", 0, .6, 2.1, .26, 0, 2.4, 1.85, "slope", "cyl"), "СУ-85Б|СУ-85|СУ-100|60G FT|T-26G FT|M3G FT", 7),
+    (_look("cab_front", 0, .7, 1.8, .36, 2, 2.6, 1.85, "flat", "fenders"), "СУ-152|ИСУ-152", 8),
+    (_look("cab_rear", 0, .7, 2.6, .28, 1, 2.6, 1.9, "slope", "cyl fume"), "Объект 704|WZ-111-1G|WZ-113G", 8),
+    (_look("cab_mid", 0, .72, 2.7, .32, 1, 2.7, 1.95, "pike", "skirts fume"), "Объект 268", 9),
+    (_look("open", 0, .5, 1.7, .26, 2, 2.3, 1.65, "slope", "shells"), "SU-26|SU-8", 3),
+    (_look("open", 0, .6, 2.1, .4, 0, 2.6, 1.75, "flat", "shells spade"), "S-51|SU-14-1|SU-14-2|Obj. 212", 4),
+    (_look("open", 0, .6, 2.45, .34, 2, 2.6, 1.85, "pike", "shells spade"), "Obj. 261", 6),
+    # Германия
+    (_look("tiny", -.05, .4, 1.2, .14, 0, 2.0, 1.45, "flat", "twin_gun fenders"), "Pz. I", 4),
+    (_look("hex", -.05, .46, 1.45, .14, 0, 2.15, 1.55, "step", "fenders tools"), "Pz. II|Pz. II Luchs|Pz. 35 (t)|Pz. 38(t)|LT vz. 35|LT vz. 38", 5),
+    (_look("hex", .05, .52, 1.8, .18, 1, 2.3, 1.65, "step", "fenders skirts"), "VK 16.02|VK 28.01|Aufkl. Panther|HWK 30", 6),
+    (_look("wedge", -.1, .56, 2.4, .2, 1, 2.5, 1.7, "slope", "fume fenders"), "Ru 251|SPz 57", 8),
+    (_look("tiger", 0, .56, 1.5, .2, 0, 2.3, 1.65, "step", "fenders tools"), "Pz. III", 6),
+    (_look("tiger", -.02, .58, 2.05, .2, 1, 2.35, 1.7, "step", "schurzen mg"), "Pz. IV|Pz. IV H|Pz. V/IV", 7),
+    (_look("panther", -.05, .66, 2.55, .2, 1, 2.6, 1.9, "slope", "schurzen spare"), "VK 30.02|Panther|Panther II", 9),
+    (_look("panther", -.05, .72, 2.65, .24, 2, 2.7, 1.95, "slope", "skirts fume"), "E 50|E 50 M", 8),
+    (_look("wedge", .02, .7, 2.75, .22, 1, 2.65, 1.85, "slope", "skirts fume tools"), "Leopard 1", 9),
+    (_look("tiger", .05, .72, 2.2, .26, 2, 2.6, 2.0, "flat", "twins wide tools spare"), "Tiger I|VK 36.01 H|VK 30.01 H", 9),
+    (_look("tiger", .1, .66, 2.0, .24, 1, 2.5, 1.9, "flat", "fenders"), "Nb.Fz.", 2),
+    (_look("king", -.1, .76, 2.75, .26, 2, 2.8, 2.0, "slope", "schurzen spare mg"), "Tiger II|VK 45.02|E 75|Löwe|VK 72.01 K|Tiger II Zw|E 75 Zw|VK 45.02 Zw", 9),
+    (_look("mouse", -.28, .84, 2.6, .34, 0, 3.0, 2.15, "flat", "skirts wide twin_side"), "Maus", 8),
+    (_look("king", -.22, .9, 2.75, .34, 2, 2.95, 2.15, "slope", "skirts wide"), "E 100 Zw|VK 90.01 Zw", 8),
+    (_look("cab_mid", 0, .5, 1.9, .2, 2, 2.2, 1.55, "slope", "open"), "Marder II|Wespe|Pz.Sfl. IVb", 4),
+    (_look("cab_mid", 0, .58, 1.9, .24, 2, 2.3, 1.75, "slope", "schurzen"), "Hetzer|Dicker Max|E 25", 7),
+    (_look("cab_front", 0, .6, 2.1, .24, 1, 2.45, 1.8, "step", "schurzen spare"), "StuG III|Jagdpanzer IV", 8),
+    (_look("cab_mid", 0, .72, 2.75, .28, 2, 2.75, 1.95, "slope", "schurzen spare"), "Jagdpanther", 9),
+    (_look("cab_rear", 0, .72, 2.8, .28, 1, 2.8, 1.9, "flat", "fenders"), "Ferdinand", 6),
+    (_look("cab_mid", 0, .8, 2.9, .32, 0, 2.9, 2.1, "slope", "skirts wide"), "Jagdtiger|JPz E 100", 8),
+    (_look("open", 0, .56, 1.6, .42, 0, 2.4, 1.7, "slope", "shells"), "Grille|Hummel", 5),
+    (_look("open", 0, .66, 2.2, .44, 2, 2.8, 2.0, "slope", "shells spare"), "G.W. Panther|G.W. Tiger|G.W. E 100", 6),
+    (_look("open", 0, .55, 1.5, .38, 0, 2.4, 1.75, "boat", "shells"), "G.W. Mk. VI (e)", 3),
+    # США
+    (_look("round", .05, .4, 1.3, .15, 0, 2.0, 1.5, "step", "tail fenders"), "M1 Combat|M2A4|M2 Medium", 3),
+    (_look("hex", .05, .48, 1.55, .18, 0, 2.2, 1.65, "slope", "fenders tools"), "M3 Stuart|M5 Stuart|M3 (кит.)|M5A1 (кит.)", 5),
+    (_look("sherman", .1, .56, 1.8, .2, 1, 2.3, 1.7, "slope", "fenders mg"), "M24 Chaffee|M24 (кит.)|T21|T37", 6),
+    (_look("sherman", .05, .58, 2.25, .2, 2, 2.4, 1.75, "slope", "fume mg"), "M41 Bulldog|M41 (яп.)|Type 64|Type 64 LT", 7),
+    (_look("box", .05, .66, 1.55, .38, 2, 2.35, 1.75, "slope", "mg"), "T49", 6),
+    (_look("wedge", .05, .6, 1.3, .36, 0, 2.3, 1.7, "boat", "mg fume"), "XM551", 6),
+    (_look("round", .1, .5, 1.4, .24, 0, 2.2, 1.7, "step", "side_gun"), "M3 Lee", 3),
+    (_look("sherman", .08, .66, 2.0, .22, 0, 2.35, 1.75, "round", "fenders tools mg"), "M4 Sherman|M4A3E8|M4 (кит.)|T14", 8),
+    (_look("sherman", .02, .72, 2.4, .25, 2, 2.55, 1.9, "slope", "fenders mg tools"), "T20|M26 Pershing|T26E4|T23E3", 8),
+    (_look("sherman", .02, .76, 2.55, .25, 1, 2.65, 1.9, "round", "fenders mg fume"), "M46 Patton|M48 Patton|M60|59-Patton", 8),
+    (_look("box", .12, .62, 2.0, .26, 0, 2.7, 1.8, "slope", "fenders mg"), "M6|M6A2E1|M6A2 Twin", 5),
+    (_look("king", -.05, .74, 2.8, .3, 2, 2.75, 1.95, "round", "mg fenders"), "T29|T32|T34|T29 Twin|T32 Twin", 7),
+    (_look("sherman", -.02, .8, 2.7, .28, 1, 2.8, 1.95, "boat", "mg fume fenders"), "M103|T110E5|T110 Twin|M-VI-Y", 8),
+    (_look("osc", 0, .72, 2.6, .28, 1, 2.65, 1.9, "boat", "mg fume"), "T54E1|T57 Heavy|T57 Twin", 8),
+    (_look("cab_mid", 0, .5, 1.5, .22, 0, 2.2, 1.6, "step", "open"), "T18|M8A1", 3),
+    (_look("open_turret", -.05, .62, 2.2, .22, 0, 2.4, 1.75, "slope", "fenders"), "M10 Wolverine|M36 Jackson", 6),
+    (_look("cab_rear", 0, .6, 2.6, .26, 1, 2.6, 1.8, "slope", "fenders mg"), "T25 AT", 5),
+    (_look("cab_front", 0, .82, 2.8, .32, 0, 2.8, 2.2, "flat", "twins wide"), "T28|T95", 5),
+    (_look("cab_rear", 0, .78, 2.8, .34, 1, 2.75, 1.95, "boat", "fume mg"), "T110E4", 7),
+    (_look("open", 0, .48, 1.4, .26, 0, 2.25, 1.65, "step", "shells"), "M7 Priest|M37|M7G", 3),
+    (_look("open", 0, .55, 1.9, .34, 0, 2.4, 1.75, "slope", "shells spade"), "M41 HMC|M44|M12|M40", 4),
+    (_look("open", 0, .7, 2.3, .46, 0, 2.75, 1.95, "slope", "shells spade"), "T92|M53/M55", 6),
+    # Британия
+    (_look("round", .0, .38, 1.3, .14, 0, 2.0, 1.45, "flat", "fenders"), "Vickers Mk.I|Vickers Mk.II|Medium Mk.III|Vickers Mk.VI", 2),
+    (_look("hex", .0, .46, 1.55, .16, 0, 2.2, 1.55, "step", "fenders tools"), "Tetrarch|Harry Hopkins|GSR 3301|Cruiser III", 4),
+    (_look("wedge", -.05, .55, 1.9, .19, 1, 2.35, 1.65, "boat", "fenders fume"), "LHMTV|Setter|Scorpion|Manticore", 7),
+    (_look("hex", 0, .56, 1.6, .19, 0, 2.35, 1.7, "flat", "fenders"), "Crusader", 7),
+    (_look("box", .05, .62, 1.9, .2, 0, 2.4, 1.8, "flat", "fenders tools mg"), "Cromwell", 7),
+    (_look("box", .05, .66, 2.2, .22, 0, 2.45, 1.8, "flat", "schurzen tools"), "Comet", 8),
+    (_look("king", .02, .68, 2.45, .22, 0, 2.6, 1.85, "slope", "skirts basket"), "Centurion I|Centurion 3|Centurion 5/1|Strv 81", 8),
+    (_look("king", .02, .72, 2.7, .25, 0, 2.65, 1.9, "slope", "skirts basket fume"), "Centurion 7/1|Caernarvon|Caernarvon AX|Caernarvon Twin", 8),
+    (_look("wedge", .02, .78, 2.8, .26, 0, 2.75, 1.95, "boat", "skirts basket fume"), "Chieftain|Chieftain T95", 9),
+    (_look("king", .05, .76, 2.75, .28, 0, 2.7, 1.95, "slope", "skirts basket fume"), "Conqueror|FV215b|Conqueror Twin|FV215 Twin", 8),
+    (_look("box", .1, .5, 1.4, .18, 0, 2.6, 1.75, "flat", "all_round"), "Matilda|Valentine AT|Excelsior", 5),
+    (_look("box", .12, .54, 1.7, .2, 0, 2.8, 1.75, "flat", "all_round fenders"), "Churchill I|Churchill VII|Black Prince", 6),
+    (_look("round", .05, .6, 1.9, .2, 0, 3.15, 1.65, "flat", "all_round"), "TOG II|TOG Twin", 2),
+    (_look("cab_rear", 0, .52, 2.3, .2, 0, 2.35, 1.65, "boat", "open"), "Alecto|Archer", 3),
+    (_look("open_turret", -.02, .66, 2.5, .22, 2, 2.45, 1.75, "slope", "fenders"), "Achilles|Challenger|Charioteer", 5),
+    (_look("cab_front", 0, .82, 2.75, .28, 2, 2.9, 2.15, "flat", "wide twins"), "Tortoise|AT 15A", 4),
+    (_look("box", -.2, 1.0, 2.2, .5, 2, 2.5, 1.8, "slope", "basket"), "FV4005", 2),
+    (_look("cab_rear", 0, .76, 2.8, .36, 1, 2.75, 1.95, "slope", "skirts fume"), "FV217 Badger", 7),
+    (_look("cab_rear", 0, .5, 1.3, .3, 0, 2.2, 1.6, "flat", "open"), "Birch Gun|Bishop", 1),
+    (_look("open", 0, .5, 1.6, .28, 2, 2.3, 1.65, "step", "shells"), "Sexton II|Crusader 5.5", 3),
+    (_look("open", 0, .6, 1.8, .46, 0, 2.6, 1.9, "boat", "shells spade"), "FV304|FV207|Conqueror GC", 4),
+    # Франция
+    (_look("tiny", .05, .36, 1.2, .15, 0, 1.9, 1.4, "round", "tail"), "Renault FT|Renault Otsu", 4),
+    (_look("round", .0, .42, 1.3, .16, 0, 2.05, 1.55, "round", "tail fenders"), "D1|D2|Hotchkiss H35|AMR 35|AMX 38", 3),
+    (_look("round", .15, .48, 1.4, .18, 0, 2.4, 1.7, "step", "side_gun tail"), "B1|B1 bis", 4),
+    (_look("round", .08, .52, 1.8, .2, 0, 2.3, 1.7, "round", "fenders"), "SOMUA S35|SARL 42|BDR G1B|ELC Even 30", 5),
+    (_look("osc", -.15, .6, 2.3, .2, 1, 2.3, 1.65, "slope", "fenders"), "AMX 12 49|AMX 12 t|AMX 13 57|AMX 13 57 GF|AMX 13 75|AMX 13 90|AMX 13 105|ELC bis", 8),
+    (_look("osc", -.1, .72, 2.6, .24, 1, 2.6, 1.85, "slope", "fenders basket"), "Lorraine 40 t|AMX CDC|B-C 25 t", 8),
+    (_look("wedge", -.02, .68, 2.7, .22, 2, 2.6, 1.8, "boat", "fume basket"), "AMX 30 proto|AMX 30 B", 8),
+    (_look("t34", .08, .66, 2.3, .24, 2, 2.75, 1.8, "slope", "fenders"), "ARL 44|FCM 50 t|AMX M4 45|ARL 44 Duo|AMX M4 Duo", 6),
+    (_look("osc", -.08, .8, 2.75, .28, 2, 2.75, 1.95, "pike", "fenders basket"), "AMX 50 100|AMX 50 120|AMX 50 B|AMX M4 49|AMX M4 54|AMX 65 Duo|AMX 50 B Duo", 9),
+    (_look("cab_mid", 0, .56, 2.1, .22, 0, 2.3, 1.65, "slope", "tail"), "Somua SAu 40|S35 CA|ARL V39", 4),
+    (_look("cab_rear", 0, .68, 2.7, .26, 1, 2.6, 1.85, "boat", "fume"), "AMX AC 46|AMX AC 48", 6),
+    (_look("cab_mid", 0, .78, 2.9, .34, 1, 2.8, 2.0, "pike", "fume fenders"), "AMX 50 Foch|AMX Foch|Foch 155", 8),
+    (_look("open", 0, .46, 1.4, .26, 0, 2.2, 1.55, "flat", "shells tail"), "Lorraine 39L|AMX 105 AM|AMX 13 105 AM", 4),
+    (_look("open", 0, .56, 2.4, .36, 2, 2.4, 1.7, "slope", "shells spade"), "AMX 13 F3|Lorr. 155 50|Lorr. 155 51", 6),
+    (_look("turret_arty", -.25, .86, 2.4, .38, 2, 2.7, 1.9, "slope", "basket"), "BC 155 58", 7),
+    # Япония
+    (_look("tiny", .1, .4, 1.3, .15, 0, 2.05, 1.45, "step", "tail"), "Type 89|Type 94|Ha-Go|Ke-Ni|Ke-To|Ke-Ho", 3),
+    (_look("round", .05, .52, 1.65, .18, 0, 2.3, 1.6, "step", "fenders tail"), "Chi-He|Chi-Nu|Chi-Nu Kai|Type 91|Type 95|Type 2597", 4),
+    (_look("hex", .0, .6, 2.1, .22, 1, 2.45, 1.75, "slope", "fenders"), "Chi-To|Chi-Ri|Heavy No.VI", 6),
+    (_look("sherman", 0, .66, 2.35, .22, 1, 2.5, 1.8, "boat", "mg fume fenders"), "STA-1|STA-2|STA-2 kai|Type 61|Type 61 B", 7),
+    (_look("flat", .05, .74, 2.65, .24, 1, 2.6, 1.85, "slope", "skirts fume basket"), "STB-1|STB-1 Kai", 9),
+    (_look("tiger", .2, .7, 1.8, .28, 0, 2.9, 2.0, "flat", "twins wide"), "O-I Exp.|O-I|O-Ni|Type 91 Twin|Type 95 Twin|O-I Twin|Type 2605 Twin", 4),
+    (_look("box", -.05, .72, 2.1, .3, 0, 2.75, 2.0, "flat", "skirts"), "O-Ho|Type 4|Type 5|Type 71", 6),
+    (_look("cab_mid", 0, .5, 1.8, .2, 0, 2.1, 1.55, "step", "open"), "Ho-Ni I|Ho-Ni III|Type 3 Ho-Ni|Ho-Ro|Na-To", 3),
+    (_look("cab_rear", 0, .76, 2.8, .3, 1, 2.7, 1.95, "slope", "fume fenders"), "Ho-Ri I|Ho-Ri III", 7),
+    (_look("cab_front", 0, .48, 1.9, .2, 0, 2.0, 1.55, "slope", "twin_gun"), "Type 60 SPRG", 4),
+    (_look("open", 0, .45, 1.3, .26, 0, 2.1, 1.55, "step", "shells tail"), "Ho-To|Ha-To|Ji-Ro", 2),
+    (_look("turret_arty", -.22, .82, 2.2, .3, 2, 2.6, 1.85, "slope", "mg fume"), "Type 74 SPH|Type 75 SPH|Type 99 SPH|Type 54|Type 70|Type 83", 6),
+    # Китай и остальные
+    (_look("round", .0, .4, 1.3, .15, 0, 2.1, 1.5, "round", "fenders"), "NC-31", 3),
+    (_look("turret_arty", -.24, .84, 2.6, .28, 2, 2.75, 1.85, "slope", "fume mg"), "PLZ-89|PLZ-45|PLZ-05|Palmaria", 7),
+    (_look("round", .05, .44, 1.45, .16, 0, 2.1, 1.55, "flat", "fenders"), "Strv fm/21|Strv m/38|Strv m/40|AH-IV|4TP|10TP|13TP", 3),
+    (_look("tiny", .1, .34, 1.1, .14, 0, 1.75, 1.3, "slope", "twin_gun"), "CV 33", 2),
+    (_look("hex", .05, .58, 1.9, .2, 0, 2.4, 1.7, "step", "fenders"), "Strv m/42|Strv 74|Lago|P.43|P.43 bis|Sav m/43|Strv 74A2", 5),
+    (_look("t34", .05, .66, 2.3, .22, 1, 2.4, 1.8, "slope", "fenders fume"), "CS-52 LIS|25TP|40TP|45TP|Emil 1951|P.44 Pantera", 6),
+    (_look("wedge", -.05, .66, 2.65, .22, 1, 2.55, 1.75, "boat", "fume skirts"), "CS-59|CS-63|Standard B|Progetto 65|UDES 15/16", 8),
+    (_look("pan", .05, .78, 2.65, .28, 2, 2.7, 1.95, "pike", "cyl skirts"), "50TP|53TP|60TP", 8),
+    (_look("osc", -.12, .7, 2.6, .24, 1, 2.65, 1.85, "slope", "fenders basket"), "Strv 74 Duo|Strv 42 Duo|Emil Duo|Kranvagn Duo", 7),
+    (_look("cab_mid", 0, .56, 2.0, .24, 0, 2.3, 1.7, "slope", "open"), "Sav m/40|Pvlv fm/43|Semovente 105", 4),
+    (_look("open_turret", -.05, .56, 2.2, .24, 1, 2.35, 1.7, "slope", "fume"), "Ikv 72|Ikv 65|Ikv 103|Ikv 102", 4),
+    (_look("wedge_fixed", 0, .72, 2.9, .24, 0, 2.7, 1.9, "wedge", "skirts twins"), "UDES 03|Strv S1|Strv 103B", 9),
+    (_look("cab_rear", 0, .72, 3.0, .3, 2, 2.85, 1.85, "boat", "fume"), "Minotauro", 7),
+    (_look("open", 0, .62, 2.3, .44, 2, 2.7, 1.9, "slope", "shells spade"), "Semovente 149", 4),
+    (_look("turret_arty", -.2, .98, 2.5, .36, 2, 2.9, 2.0, "boat", "basket skirts"), "Bandkanon|Bkan 1C|FH77 Archer", 6),
+    # колёсные
+    (_look("round", .05, .42, 1.3, .14, 0, 2.2, 1.4, "boat", "w3"), "BA-11M|M8 Greyhound|T18E2 Boarhound|Sd.Kfz. 234", 5),
+    (_look("tiny", .2, .38, 1.2, .14, 0, 2.6, 1.5, "boat", "w4 hatches"), "BTR-152K|BTR-60P|BTR-80A|V-150 Commando", 3),
+    (_look("hex", -.02, .52, 1.9, .2, 1, 2.5, 1.5, "boat", "w4"), "Luchs 8x8|Type 87 RCV|Hotchkiss EBR|Panhard EBR 75", 6),
+    (_look("osc", -.02, .58, 2.3, .22, 1, 2.55, 1.55, "boat", "w4"), "Panhard EBR 90|Panhard EBR 105|EBR 75 Mle 54|Panhard AML Lynx", 8),
+    (_look("wedge", -.1, .66, 2.7, .24, 2, 2.7, 1.65, "boat", "w4 fume"), "Radpanzer 90|RKPz 90|Type 16|M1128|Type 19", 8),
+)
+LOOKS, BEAUTY = {}, {}
+for _shape, _names, _score in LOOK_TABLE:
+    for _name in _names.split("|"):
+        LOOKS[_name], BEAUTY[_name] = _shape, _score
+
+
 def make_sprites(spec, color, marks=0):
-    """у каждой машины свой облик: форма корпуса и башни, ствол и мелкие детали зависят от неё самой"""
+    """вид сверху по приметам настоящей машины: корпус и отдельно то, что поворачивается с орудием"""
     rng = random.Random(zlib.crc32(("%s %s" % (spec["id"], spec["name"])).encode("utf-8")))
     camo = color[3] if len(color) > 3 else 0
     color = tuple(color[:3])
-    tone = rng.uniform(0.9, 1.12)
-    light, dark = shade(color, tone), shade(color, 0.68 * tone)
-    ink = (30, 30, 28)
+    tone = rng.uniform(0.94, 1.08)
+    light, dark, deep = shade(color, tone), shade(color, 0.68 * tone), shade(color, 0.5)
+    ink, black, steel = (30, 30, 28), (42, 42, 40), (84, 84, 78)
     r, nation, kind = spec["r"], spec["nation"], spec["kind"]
-    size = int(r * 5.4)
+    look = LOOKS.get(spec["name"]) or LOOKS["ИС" if kind == "h" else "Т-34"]
+    d, extra = pygame.draw, look["extra"]
+    size = int(r * 6.0)
     cx = cy = size // 2
-    hull = pygame.Surface((size, size), pygame.SRCALPHA)
-    length, width = int(r * 2.3 * rng.uniform(0.9, 1.12)), int(r * 1.7 * rng.uniform(0.9, 1.1))
-    link, skirt = rng.choice((5, 7, 9)), rng.random() < 0.35 and not spec.get("wheeled")
-    for side in (-1, 1):
-        ty = cy + side * (width // 2) - r // 3
-        if spec.get("wheeled"):  # большие колёса: три или четыре с каждой стороны
-            count = 3 + zlib.crc32(spec["id"].encode()) % 2
-            wheel = length // (count + 1) + 2
-            for i in range(count):
-                x = cx - length // 2 - 2 + i * (length - wheel + 4) // (count - 1)
-                pygame.draw.rect(hull, (30, 30, 30), (x, ty - 1, wheel, r * 2 // 3 + 2), border_radius=7)
-                pygame.draw.rect(hull, (96, 96, 90), (x + 3, ty + r // 4, max(2, wheel - 6), max(2, r // 6)))
-            continue
-        pygame.draw.rect(hull, (42, 42, 40), (cx - length // 2 - 3, ty, length + 6, r * 2 // 3), border_radius=6)
-        for x in range(cx - length // 2, cx + length // 2, link):
-            pygame.draw.line(hull, (84, 84, 78), (x, ty + 2), (x, ty + r * 2 // 3 - 3), 2)
-        if skirt:  # бортовые экраны
-            sy = ty if side < 0 else ty + r // 3
-            for x in range(cx - length // 2 + 2, cx + length // 2 - 8, 13):
-                pygame.draw.rect(hull, dark, (x, sy, 11, r // 3))
-                pygame.draw.rect(hull, ink, (x, sy, 11, r // 3), 1)
-    h = width - r // 2
-    nose, tip, cut = rng.choice((2, 6, 10, 15)), rng.choice((4, 4, 3, 2)), rng.choice((0, 0, 5, 9))
+    hull, tur = pygame.Surface((size, size), pygame.SRCALPHA), pygame.Surface((size, size), pygame.SRCALPHA)
+    u = lambda v: int(round(v * r))
+    length, width = u(look["length"]), u(look["width"])
     front, back = cx + length // 2 + 2, cx - length // 2
-    body = [(back + cut, cy - h // 2), (front - 2 - nose, cy - h // 2), (front, cy - h // tip),
-            (front, cy + h // tip), (front - 2 - nose, cy + h // 2), (back + cut, cy + h // 2),
-            (back, cy + h // 2 - cut), (back, cy - h // 2 + cut)]
-    pygame.draw.polygon(hull, dark, body)
-    pygame.draw.polygon(hull, ink, body, 2)
-    grill = rng.randrange(3)  # решётки двигателя
-    if grill == 0:
-        for i in range(rng.choice((3, 4))):
-            pygame.draw.line(hull, (40, 44, 40), (back + 5 + i * 4, cy - h // 4), (back + 5 + i * 4, cy + h // 4), 2)
-    elif grill == 1:
-        for i in (-2, -1, 0, 1, 2):
-            pygame.draw.line(hull, (40, 44, 40), (back + 4, cy + i * h // 9), (back + r * 2 // 3, cy + i * h // 9), 2)
+
+    def poly(surf, fill, pts, line=2):
+        d.polygon(surf, fill, pts)
+        d.polygon(surf, ink, pts, line)
+
+    def disc(surf, fill, pos, rad, line=2):
+        d.circle(surf, fill, pos, rad)
+        if line:
+            d.circle(surf, ink, pos, rad, line)
+
+    def box(surf, fill, x, y, w, h, round_=0, line=1):
+        d.rect(surf, fill, (x, y, w, h), border_radius=round_)
+        if line:
+            d.rect(surf, ink, (x, y, w, h), line, border_radius=round_)
+
+    # -- ходовая
+    wheels = 3 if "w3" in extra else 4 if "w4" in extra or spec.get("wheeled") else 0
+    track = u(0.42 if "wide" in extra else 0.34)
+    for side in (-1, 1):
+        ty = cy + side * (width // 2) - track // 2
+        if wheels:
+            wheel = length // (wheels + 1) + 2
+            for i in range(wheels):
+                x = back - 2 + i * (length - wheel + 4) // (wheels - 1)
+                box(hull, (30, 30, 30), x, ty - 1, wheel, track + 2, 6, 0)
+                box(hull, (96, 96, 90), x + 3, ty + track // 2 - 2, max(2, wheel - 6), 4, 0, 0)
+            continue
+        lift = u(0.14) if "tail" in extra else 0
+        box(hull, black, back - 3 - lift, ty, length + 6 + lift, track, 6, 0)
+        for x in range(back, front - 3, 5):
+            d.line(hull, steel, (x, ty + 2), (x, ty + track - 3), 2)
+        if "all_round" in extra:  # гусеница обхватывает весь корпус
+            box(hull, dark, back + u(0.3), ty + track // 2 - 2, length - u(0.6), 5, 2, 0)
+    body_w = width - track
+    half = body_w // 2
+    # -- корпус с характерным носом
+    nose = look["nose"]
+    if nose == "pike":
+        pts = [(back, cy - half), (front - u(.7), cy - half), (front + u(.08), cy), (front - u(.7), cy + half),
+               (back, cy + half)]
+    elif nose == "boat":
+        pts = [(back + u(.15), cy - half), (front - u(.55), cy - half), (front, cy - half // 2), (front, cy + half // 2),
+               (front - u(.55), cy + half), (back + u(.15), cy + half), (back, cy + half // 2), (back, cy - half // 2)]
+    elif nose == "round":
+        pts = [(back, cy - half), (front - u(.4), cy - half), (front - u(.12), cy - half * 2 // 3), (front, cy),
+               (front - u(.12), cy + half * 2 // 3), (front - u(.4), cy + half), (back, cy + half)]
+    elif nose == "wedge":
+        pts = [(back, cy - half), (cx, cy - half), (front + u(.1), cy - half // 3), (front + u(.1), cy + half // 3),
+               (cx, cy + half), (back, cy + half)]
     else:
-        for i in (-1, 1):
-            pygame.draw.circle(hull, (40, 44, 40), (back + r // 2, cy + i * h // 4), max(3, r // 5))
-            pygame.draw.circle(hull, (90, 94, 88), (back + r // 2, cy + i * h // 4), max(3, r // 5), 1)
-    pipes = rng.randrange(3)
-    for i in ((0,) if pipes == 1 else (-1, 1) if pipes == 2 else ()):  # выхлопные трубы
-        pygame.draw.rect(hull, (70, 56, 44), (back - 4, cy + i * h // 3 - 2, 8, 5))
-    if rng.random() < 0.5:  # ящик с инструментом
-        pygame.draw.rect(hull, light, (cx - r // 4, cy - h // 2 + 2, r // 2 + 4, max(4, r // 4)))
-        pygame.draw.rect(hull, ink, (cx - r // 4, cy - h // 2 + 2, r // 2 + 4, max(4, r // 4)), 1)
-    if rng.random() < 0.4:  # запасные траки на лбу
+        cut = u(.12) if nose == "slope" else 0
+        pts = [(back + 3, cy - half), (front - cut, cy - half), (front, cy - half + cut), (front, cy + half - cut),
+               (front - cut, cy + half), (back + 3, cy + half), (back, cy + half - 3), (back, cy - half + 3)]
+    poly(hull, dark, pts)
+    if nose == "slope":
+        d.line(hull, light, (front - u(.45), cy - half + 3), (front - u(.45), cy + half - 3), 4)
+    elif nose == "pike":
+        for s in (-1, 1):
+            d.line(hull, light, (front - u(.7), cy + s * (half - 3)), (front - 2, cy), 4)
+    elif nose == "step":
+        box(hull, light, front - u(.55), cy - half + 3, u(.22), body_w - 6)
+    for i in range(3):  # решётки двигателя на корме
+        d.line(hull, (40, 44, 40), (back + 5 + i * 5, cy - half * 2 // 3), (back + 5 + i * 5, cy + half * 2 // 3), 2)
+    for s in (-1, 1):
+        box(hull, light if nose != "boat" else dark, front - u(.62), cy + s * (half - u(.22)) - 3, u(.16), 6)  # люки
+        d.circle(hull, (232, 222, 160), (front - u(.16), cy + s * (half - 5)), 2)
+        if "fenders" in extra or "wide" in extra:  # надгусеничные полки
+            box(hull, dark, back, cy + s * (width // 2) - track // 2 + (track - 5 if s > 0 else 0), length - u(.1), 5)
+        if "skirts" in extra or "schurzen" in extra:  # бортовые экраны
+            y = cy + s * (width // 2 + track // 2) - (3 if s > 0 else 4)
+            gap = 3 if "schurzen" in extra else 0
+            for x in range(back + 2, front - u(.4), u(.5)):
+                box(hull, dark, x, y - (2 if s < 0 else 0), u(.5) - gap, 7)
+        if "cyl" in extra:  # баки и ящики на полках
+            y = cy + s * (width // 2)
+            box(hull, shade(color, .8), back + u(.1), y - 4, u(.62), 8, 4)
+            d.line(hull, ink, (back + u(.3), y - 4), (back + u(.3), y + 3), 1)
+        if "tools" in extra:
+            d.line(hull, (110, 84, 52), (cx - u(.4), cy + s * (half - 4)), (cx + u(.3), cy + s * (half - 4)), 3)
+        if "twin_side" in extra:
+            box(hull, (70, 56, 44), back - 4, cy + s * half // 2 - 3, 9, 6)
+    if "spare" in extra:
         for i in range(-2, 3):
-            pygame.draw.rect(hull, (52, 52, 48), (front - nose - 8, cy + i * 5 - 2, 5, 4))
-    if rng.random() < 0.6:  # фары
-        for i in (-1, 1):
-            pygame.draw.circle(hull, (232, 222, 160), (front - nose - 1, cy + i * (h // 2 - 4)), 2)
-    if kind == "h":
-        pygame.draw.line(hull, light, (front - nose - 8, cy - h // 3), (front - nose - 8, cy + h // 3), 6)
+            box(hull, (56, 56, 52), front - u(.3), cy + i * 6 - 2, 5, 5, 0, 0)
+    if "tail" in extra:  # хвост для преодоления рвов
+        box(hull, black, back - u(.32), cy - u(.16), u(.34), u(.32), 3, 0)
+    if "spade" in extra:  # сошник на корме
+        box(hull, (60, 62, 56), back - u(.34), cy - half - 2, u(.14), body_w + 4)
+        for s in (-1, 1):
+            d.line(hull, (60, 62, 56), (back, cy + s * half // 2), (back - u(.24), cy + s * half // 2), 5)
+    if "side_gun" in extra:  # второе орудие в корпусе
+        y = cy + u(.42)
+        box(hull, (44, 48, 44), front - u(.5), y - 3, u(.8), 7)
+        disc(hull, light, (front - u(.5), y), u(.22))
+    if "hatches" in extra:
+        for i in range(3):
+            disc(hull, light, (back + u(.5) + i * u(.5), cy), u(.16), 1)
 
-    if kind == "a":  # открытая площадка с большим орудием и ящиками снарядов
-        deck = pygame.Rect(back + 3, cy - h // 2 + 3, int(length * rng.uniform(0.52, 0.74)), h - 6)
-        pygame.draw.rect(hull, shade(color, 0.5), deck, border_radius=rng.choice((0, 0, 8)))
-        pygame.draw.rect(hull, light, deck, 4, border_radius=rng.choice((0, 0, 8)))
-        for i in ((-1, 1) if rng.random() < 0.6 else (-1,)):
-            for n in range(rng.randrange(1, 3)):
-                pygame.draw.rect(hull, (196, 160, 80), (deck.x + 5, cy + i * h // 4 - 3 + n * 8 * -i, r // 2, 6))
-    if kind == "t":  # неподвижная рубка нарисована на корпусе
-        rear = back + rng.choice((3, 5, r // 2))
-        nose_x, slope, half = cx + rng.randrange(r // 5, r * 3 // 4), rng.choice((4, 8, 13)), rng.choice((5, 4, 3))
-        cab = [(rear, cy - h // 2 + 3), (nose_x - slope, cy - h // 2 + 3), (nose_x + 4, cy - h // half),
-               (nose_x + 4, cy + h // half), (nose_x - slope, cy + h // 2 - 3), (rear, cy + h // 2 - 3)]
-        pygame.draw.polygon(hull, light, cab)
-        pygame.draw.polygon(hull, ink, cab, 2)
-        pygame.draw.circle(hull, dark, (rear + r // 2, cy + rng.choice((-1, 1)) * h // 6), max(3, r // 5))
+    turret = look["turret"]
+    pos, rad = u(look["pos"]), u(look["rad"])
+    tx = cx + pos
+    bw = max(4, u(look["bw"]))
+    barrel = u(look["barrel"])
+    mount = tx
+    # -- неподвижные рубки и открытые площадки рисуются на корпусе
+    if turret.startswith("cab") or turret == "wedge_fixed":
+        deep_x = {"cab_front": u(.55), "cab_rear": -u(.35), "cab_mid": u(.15)}.get(turret, u(.2))
+        nose_x, tail = cx + deep_x + u(.25), max(back + 4, cx + deep_x - u(1.05))
+        h = min(half - 2, max(u(.5), rad))
+        if turret == "wedge_fixed":
+            poly(hull, light, [(back + u(.2), cy - h), (cx - u(.2), cy - h), (front - u(.1), cy - u(.18)),
+                               (front - u(.1), cy + u(.18)), (cx - u(.2), cy + h), (back + u(.2), cy + h)])
+            d.line(hull, dark, (cx - u(.2), cy - h), (front - u(.1), cy - u(.18)), 4)
+            d.line(hull, dark, (cx - u(.2), cy + h), (front - u(.1), cy + u(.18)), 4)
+        elif "open" in extra:
+            box(hull, deep, tail, cy - h, nose_x - tail, h * 2, 3, 0)
+            d.lines(hull, light, False, [(tail, cy - h), (nose_x, cy - h * 2 // 3), (nose_x, cy + h * 2 // 3),
+                                         (tail, cy + h)], 6)
+            d.lines(hull, ink, False, [(tail, cy - h - 3), (nose_x + 3, cy - h * 2 // 3 - 2),
+                                       (nose_x + 3, cy + h * 2 // 3 + 2), (tail, cy + h + 3)], 2)
+        else:
+            poly(hull, light, [(tail, cy - h), (nose_x - u(.32), cy - h), (nose_x + 4, cy - h // 2),
+                               (nose_x + 4, cy + h // 2), (nose_x - u(.32), cy + h), (tail, cy + h)])
+        side = rng.choice((-1, 1))
+        disc(hull, dark, (tail + u(.3), cy + side * h // 2), max(3, u(.17)), 1)
+        if "mg" in extra:
+            disc(hull, dark, (tail + u(.55), cy - side * h // 2), max(2, u(.12)), 1)
+            d.line(hull, black, (tail + u(.55), cy - side * h // 2), (tail + u(1.0), cy - side * h // 2), 3)
+        mount = min(nose_x - u(.1), cx + u(.6))
+    elif turret == "open":
+        deck = pygame.Rect(back + 3, cy - half + 3, int(length * 0.66), body_w - 6)
+        d.rect(hull, deep, deck)
+        d.rect(hull, light, deck, 4)
+        if "shells" in extra:
+            for s in (-1, 1):
+                for n in range(rng.randrange(2, 4)):
+                    box(hull, (196, 160, 80), deck.x + 6 + n * 9, cy + s * (half - 10) - 3, 6, 7, 2)
+        box(hull, dark, cx - u(.45), cy - u(.34), u(.8), u(.68), 4)  # лафет
+        mount = cx
 
-    tur = pygame.Surface((size, size), pygame.SRCALPHA)
-    casemate = kind in ("t", "a")
-    shift = 0 if casemate else int(r * rng.uniform(-0.3, 0.18))  # башня ближе к носу или к корме
-    tx = cx + shift
-    bw = max(4, r // 3 if kind in "ht" else r // 4) + rng.choice((-1, 0, 0, 1, 2))
-    barrel = int(r * (1.5 + 0.1 * spec["tier"]) * rng.uniform(0.82, 1.14))
-    if kind == "t":
-        barrel = min(int(r * 2.3), barrel + r // 3)
-    elif kind == "a":
-        bw, barrel = max(6, int(r * rng.uniform(0.4, 0.62))), int(r * rng.uniform(1.8, 2.45))
-    barrel = min(barrel, size - tx - 6)
+    # -- поворотная часть: ствол
     offsets = (-bw, bw) if spec is BOSS else (0,)
     if spec.get("double"):
         bw = max(4, bw * 3 // 4)
-        gapw = rng.choice((0, 2, 4))
-        offsets = (-bw + 1 - gapw // 2, bw - 1 + gapw // 2)
-    muzzle, sleeve = rng.randrange(4), rng.random() < 0.4
+        offsets = (-bw, bw)
+    elif "twin_gun" in extra:
+        bw = max(3, bw * 2 // 3)
+        offsets = (-bw, bw)
+    start = mount if turret.startswith("cab") or turret in ("open", "wedge_fixed") else tx
+    barrel = min(barrel + (u(.4) if turret.startswith("cab") else 0), size - start - 6)
     for off in offsets:
         y = cy - bw // 2 + off
-        pygame.draw.rect(tur, (44, 48, 44), (tx, y, barrel, bw))
-        if sleeve:  # эжектор посередине ствола
-            pygame.draw.rect(tur, (36, 40, 36), (tx + barrel * 3 // 5, y - 2, r // 2, bw + 4), border_radius=3)
-        if muzzle == 0:  # дульный тормоз разной формы
-            pygame.draw.rect(tur, (28, 30, 28), (tx + barrel - r // 4, y - 2, r // 3, bw + 4))
-        elif muzzle == 1:
-            for n in (0, r // 4):
-                pygame.draw.rect(tur, (28, 30, 28), (tx + barrel - n - 4, y - 3, 4, bw + 6))
-        elif muzzle == 2:
-            pygame.draw.polygon(tur, (28, 30, 28), [(tx + barrel - r // 3, y), (tx + barrel, y - 3),
-                                                    (tx + barrel, y + bw + 2), (tx + barrel - r // 3, y + bw - 1)])
-    rad = int(r * (0.56 if kind == "l" else 0.68) * rng.uniform(0.86, 1.14))
-    if casemate:  # только маска орудия: сама рубка не поворачивается
-        mask = max(5, int(r * rng.uniform(0.27, 0.42)))
-        if rng.random() < 0.5:
-            pygame.draw.circle(tur, dark, (cx + r // 2, cy), mask)
-            pygame.draw.circle(tur, ink, (cx + r // 2, cy), mask, 2)
+        box(tur, (48, 52, 48), start, y, barrel, bw, 0, 0)
+        d.line(tur, (92, 98, 90), (start, y + 1), (start + barrel, y + 1), 1)
+        if "fume" in extra:  # эжектор
+            box(tur, (40, 44, 40), start + barrel * 3 // 5, y - 2, u(.42), bw + 4, 3, 0)
+        if look["muzzle"] == 1:
+            box(tur, black, start + barrel - u(.22), y - 2, u(.24), bw + 4, 2, 0)
+        elif look["muzzle"] == 2:  # двухкамерный тормоз
+            for n in (0, u(.2)):
+                box(tur, black, start + barrel - n - u(.12), y - 3, u(.12), bw + 6, 1, 0)
+
+    def hatch(x, y, size_=.2):
+        disc(tur, dark, (x, y), max(3, u(size_)), 1)
+        d.circle(tur, black, (x, y), max(1, u(size_) // 3))
+
+    side = rng.choice((-1, 1))
+    if turret.startswith("cab") or turret == "wedge_fixed":  # только маска орудия
+        if turret == "wedge_fixed":
+            box(tur, dark, start + u(.55), cy - u(.14), u(.3), u(.28), 3)
         else:
-            pygame.draw.rect(tur, dark, (cx + r // 2 - mask, cy - mask, mask * 2, mask * 2), border_radius=4)
-            pygame.draw.rect(tur, ink, (cx + r // 2 - mask, cy - mask, mask * 2, mask * 2), 2, border_radius=4)
+            disc(tur, dark, (start, cy), max(5, u(.26)))
+    elif turret == "open":
+        box(tur, dark, cx - u(.2), cy - u(.28), u(.5), u(.56), 4)  # щит орудия
     else:
-        shape = rng.randrange(5)
-        if rng.random() < 0.45:  # ящик на корме башни
-            pygame.draw.rect(tur, dark, (tx - rad - r // 3, cy - rad // 2, r // 2, rad), border_radius=3)
-            pygame.draw.rect(tur, ink, (tx - rad - r // 3, cy - rad // 2, r // 2, rad), 2, border_radius=3)
-        if shape == 0:  # литая круглая
-            pygame.draw.circle(tur, light, (tx, cy), rad)
-            pygame.draw.circle(tur, ink, (tx, cy), rad, 2)
-        elif shape == 1:  # овальная
-            box = pygame.Rect(tx - rad - rad // 4, cy - rad * 7 // 8, rad * 5 // 2, rad * 7 // 4)
-            pygame.draw.ellipse(tur, light, box)
-            pygame.draw.ellipse(tur, ink, box, 2)
+        if "basket" in extra:  # корзина на корме башни
+            box(tur, deep, tx - rad - u(.48), cy - rad * 3 // 4, u(.56), rad * 3 // 2, 3, 2)
+            for i in range(1, 4):
+                d.line(tur, ink, (tx - rad - u(.48) + i * u(.14), cy - rad * 3 // 4),
+                       (tx - rad - u(.48) + i * u(.14), cy + rad * 3 // 4 - 1), 1)
+        mantlet = max(bw + 6, u(.36))
+        if turret in ("round", "tiny", "cone"):
+            disc(tur, light, (tx, cy), rad)
+            if turret == "cone":
+                d.circle(tur, dark, (tx, cy), rad * 2 // 3, 2)
+            box(tur, dark, tx + rad - u(.1), cy - mantlet // 2, u(.2), mantlet, 3)
+        elif turret == "dome":
+            d.ellipse(tur, light, (tx - rad, cy - rad * 7 // 8, rad * 21 // 10, rad * 7 // 4))
+            d.ellipse(tur, ink, (tx - rad, cy - rad * 7 // 8, rad * 21 // 10, rad * 7 // 4), 2)
+            box(tur, dark, tx + rad, cy - mantlet // 2, u(.2), mantlet, 4)
+        elif turret == "pan":  # приплюснутая литая, шире спереди
+            pts = [(tx + math.cos(a) * rad * (1.12 if math.cos(a) > 0 else .92), cy + math.sin(a) * rad * .98)
+                   for a in (i * math.tau / 20 for i in range(20))]
+            poly(tur, light, pts)
+            d.circle(tur, dark, (tx, cy), rad * 3 // 5, 2)
+            box(tur, dark, tx + rad - u(.05), cy - mantlet // 2, u(.26), mantlet, 6)
+        elif turret == "flat":  # «тарелка» с заострённой кормой
+            pts = [(tx - rad * 1.12, cy), (tx - rad * .7, cy - rad * .72), (tx, cy - rad), (tx + rad * .72, cy - rad * .66),
+                   (tx + rad, cy), (tx + rad * .72, cy + rad * .66), (tx, cy + rad), (tx - rad * .7, cy + rad * .72)]
+            poly(tur, light, pts)
+            box(tur, dark, tx + rad - u(.12), cy - mantlet // 2, u(.22), mantlet, 6)
         else:
-            if shape == 2:  # прямоугольная
-                pts = [(tx - rad, cy - rad), (tx + rad, cy - rad), (tx + rad, cy + rad), (tx - rad, cy + rad)]
-            elif shape == 3:  # шестигранная
-                pts = [(tx - rad, cy - rad // 2), (tx - rad // 3, cy - rad), (tx + rad // 2, cy - rad),
-                       (tx + rad, cy - rad // 3), (tx + rad, cy + rad // 3), (tx + rad // 2, cy + rad),
-                       (tx - rad // 3, cy + rad), (tx - rad, cy + rad // 2)]
-            else:  # клиновидная
-                pts = [(tx - rad - rad // 3, cy - rad), (tx + rad // 3, cy - rad), (tx + rad + rad // 3, cy),
-                       (tx + rad // 3, cy + rad), (tx - rad - rad // 3, cy + rad)]
-            pygame.draw.polygon(tur, light, pts)
-            pygame.draw.polygon(tur, ink, pts, 2)
-        side = rng.choice((-1, 1))
-        pygame.draw.circle(tur, dark, (tx - rad // 3, cy + side * rad // 3), max(3, rad // 3))
-        pygame.draw.circle(tur, ink, (tx - rad // 3, cy + side * rad // 3), max(3, rad // 3), 1)
-        if rng.random() < 0.4:  # второй люк
-            pygame.draw.circle(tur, dark, (tx + rad // 5, cy - side * rad // 2), max(2, rad // 5))
-        if rng.random() < 0.3:  # антенна
-            pygame.draw.line(tur, ink, (tx - rad // 2, cy - side * rad // 2),
-                             (tx - rad - r // 2, cy - side * rad), 1)
+            shapes = {
+                "hex": [(-1, -.55), (-.35, -.95), (.5, -.8), (1, -.35), (1, .35), (.5, .8), (-.35, .95), (-1, .55)],
+                "t34": [(-1.2, -.55), (-.7, -.9), (.25, -.95), (1, -.45), (1, .45), (.25, .95), (-.7, .9), (-1.2, .55)],
+                "box": [(-1.05, -.9), (.85, -.9), (.95, -.75), (.95, .75), (.85, .9), (-1.05, .9)],
+                "tiger": [(-.45, -.98), (.82, -.86), (.95, -.6), (.95, .6), (.82, .86), (-.45, .98), (-.95, .66),
+                          (-1.1, .2), (-1.1, -.2), (-.95, -.66)],
+                "panther": [(-1.15, -.6), (.3, -.95), (.9, -.62), (.9, .62), (.3, .95), (-1.15, .6)],
+                "king": [(-1.45, -.52), (-.6, -.92), (.45, -.84), (1, -.42), (1, .42), (.45, .84), (-.6, .92),
+                         (-1.45, .52)],
+                "mouse": [(-1.15, -.8), (.7, -.8), (1.05, -.45), (1.05, .45), (.7, .8), (-1.15, .8)],
+                "wedge": [(-1.3, -.7), (-.2, -.92), (.55, -.7), (1.25, -.18), (1.25, .18), (.55, .7), (-.2, .92),
+                          (-1.3, .7)],
+                "sherman": [(-1.2, -.5), (-.75, -.8), (.2, -.95), (.8, -.6), (1, -.3), (1, .3), (.8, .6), (.2, .95),
+                            (-.75, .8), (-1.2, .5)],
+                "osc": [(-1.45, -.5), (-.2, -.7), (.15, -.9), (.6, -.6), (1.2, -.28), (1.2, .28), (.6, .6), (.15, .9),
+                        (-.2, .7), (-1.45, .5)],
+                "open_turret": [(-.9, -.8), (.5, -.9), (1, -.4), (1, .4), (.5, .9), (-.9, .8)],
+                "turret_arty": [(-1.25, -.78), (.55, -.86), (.95, -.5), (.95, .5), (.55, .86), (-1.25, .78)],
+            }
+            pts = [(tx + x * rad, cy + y * rad) for x, y in shapes[turret]]
+            poly(tur, light, pts)
+            if turret == "open_turret":  # без крыши: видно казённик
+                inner = [(tx + x * rad * .68, cy + y * rad * .68) for x, y in shapes[turret]]
+                poly(tur, deep, inner)
+                box(tur, black, tx - u(.3), cy - u(.14), u(.55), u(.28), 2)
+            elif turret == "osc":  # шов качающейся башни
+                d.line(tur, ink, (tx + rad * .15, cy - rad * .9), (tx + rad * .15, cy + rad * .9), 2)
+            elif turret == "wedge":
+                for s in (-1, 1):
+                    d.line(tur, dark, (tx + rad * .55, cy + s * rad * .66), (tx + rad * 1.2, cy + s * rad * .18), 3)
+            elif turret in ("tiger", "king", "panther", "mouse"):
+                box(tur, dark, int(tx + rad * .86), cy - mantlet // 2, u(.22), mantlet, 4)
+        if turret != "open_turret":
+            hatch(tx - rad * 2 // 5, cy + side * rad * 2 // 5, .22 if turret != "tiny" else .14)
+            if rad > u(.5):
+                hatch(tx + rad // 6, cy - side * rad * 2 // 5, .15)
+        if "twins" in extra and turret in ("tiger", "hex"):  # командирская башенка
+            disc(tur, light, (tx - rad // 2, cy + side * rad // 2), max(3, u(.22)))
+        if "mg" in extra:
+            x, y = tx - rad // 5, cy - side * rad // 2
+            d.line(tur, black, (x, y), (x + u(.55), y - side * u(.06)), 3)
+        if "tail" in extra and turret in ("round", "tiny"):
+            box(tur, dark, tx - rad - u(.16), cy - rad // 2, u(.2), rad, 3)
+        d.line(tur, ink, (tx - rad * 2 // 3, cy - side * rad // 2), (tx - rad - u(.45), cy - side * rad), 1)
     for n in range(marks):
-        draw_symbol(tur, nation, tx + barrel - r // 3 - 3 - n * 9, cy, 4)
+        draw_symbol(tur, nation, start + barrel - u(.35) - 3 - n * 9, cy, 4)
     if camo:
         paint_camo(hull, camo, color, tone)
         paint_camo(tur, camo, color, tone)
@@ -2872,6 +3151,7 @@ class Battle:
         self.wave_wait = 2.0
         self.intro, self.lineup_art = 0.0, {}
         self.lobs, self.arty_map, self.arty_aim = [], False, None
+        self.lock, self.view_at = None, (0, 0)
         self.deaths = 0
         self.owner = game.accounts.current
         self.rec = dict(map=map_id, grid=[list(row) for row in self.grid], tanks=[], frames=[], events=[],
@@ -3278,11 +3558,31 @@ class Battle:
         lead = math.hypot(e.x - p.x, e.y - p.y) / (900 * (1 + p.perk('shellspeed')))
         return math.atan2(e.y + math.sin(e.angle) * e.v * lead - p.y, e.x + math.cos(e.angle) * e.v * lead - p.x)
 
+    def assist(self, p, aim):
+        """доводка: если ствол почти на враге, он встаёт точно с упреждением"""
+        best, found = 0.13, aim
+        for e in self.tanks:
+            if e.team != p.team and e.alive and self.sees(p.team, e) and math.hypot(e.x - p.x, e.y - p.y) < 800:
+                goal = self.lead_angle(p, e)
+                off = abs(angdiff(goal, aim))
+                if off < best:
+                    best, found = off, goal
+        return found
+
+    def tap_lock(self, x, y):
+        """касание вражеского танка захватывает его, повторное отпускает"""
+        ox, oy = self.view_at
+        for e in self.tanks:
+            if e.team != self.player.team and e.alive and self.sees(self.player.team, e) \
+                    and math.hypot(e.x - ox - x, e.y - oy - y) < e.r + 34:
+                self.lock = None if self.lock is e else e
+                return
+
     def auto_aim(self):
         p = self.player
         if p.cool > 0 or not p.alive:
             return
-        e = self.nearest_foe(p)
+        e = self.lock or self.nearest_foe(p)
         if e:
             goal = self.lead_angle(p, e)
             if p.fixed and abs(angdiff(goal, p.angle)) > GUN_ARC:
@@ -3747,7 +4047,8 @@ class Battle:
         if power > 0.1:
             want = math.atan2(dy, dx)
             diff = angdiff(want, t.angle)
-            t.back = abs(diff) > (1.9 if t.back else 2.5)  # запас, чтобы не дёргалось
+            # запас, чтобы не дёргалось; игроку задний ход включается охотнее
+            t.back = abs(diff) > ((1.7, 2.15) if t.player else (1.9, 2.5))[0 if t.back else 1]
             if t.back:
                 diff = angdiff(want + math.pi, t.angle)
             want_w = clamp(diff * 5, -t.turn, t.turn) * steer
@@ -4404,6 +4705,13 @@ class Battle:
             if self.arty_map:  # пока целимся, арта стоит
                 move, aim = (0.0, 0.0), None
             self.move(p, move[0], move[1], dt)
+            if self.lock and (not self.lock.alive or not self.sees(p.team, self.lock)):
+                self.lock = None
+            if aim is not None:
+                self.lock = None
+                aim = self.assist(p, aim)
+            elif self.lock:
+                aim = self.lead_angle(p, self.lock)
             if aim is not None:
                 self.pending = None
                 self.aim_turret(p, aim, p.tturn * 1.5, dt)
@@ -4561,6 +4869,7 @@ class Battle:
         # свой танк и мир округляются одинаково, поэтому танк не дрожит
         ox = clamp(int(focus.x + 0.5) - W // 2 + int(round(off[0])), 0, WW - W)
         oy = clamp(int(focus.y + 0.5) - H // 2 + int(round(off[1])), 0, WH - H)
+        self.view_at = (ox, oy)
         if self.shake > 0:
             amp = int(self.shake * 14) + 1
             ox = clamp(ox + random.randint(-amp, amp), 0, WW - W)
@@ -4643,6 +4952,14 @@ class Battle:
             game.text(surf, t.name, 19, (x, y - 22), name_color, raw=not t.player)
         if p.alive:
             x, y, a = p.x - ox, p.y - oy, p.turret
+            if self.lock and self.lock.alive:  # рамка захвата
+                lx, ly = int(self.lock.x - ox), int(self.lock.y - oy)
+                half = self.lock.r + 14
+                for sx in (-1, 1):
+                    for sy in (-1, 1):
+                        corner = (lx + sx * half, ly + sy * half)
+                        pygame.draw.line(surf, (255, 214, 60), corner, (corner[0] - sx * 14, corner[1]), 4)
+                        pygame.draw.line(surf, (255, 214, 60), corner, (corner[0], corner[1] - sy * 14), 4)
             aimed = self.sighted(p, a)
             if aimed:  # светофор: пунктир до танка красится по шансу пробития
                 ammo = self.ammo if self.stock[self.ammo] else 0
@@ -6010,6 +6327,12 @@ class Game:
             return
         if math.hypot(pos[0] - f["start"][0], pos[1] - f["start"][1]) > 14:
             f["moved"] = True
+        if f["role"] in ("move", "aim"):  # джойстик едет за пальцем, чтобы разворот был мгновенным
+            sx, sy = f["start"]
+            d = math.hypot(pos[0] - sx, pos[1] - sy)
+            if d > 75:
+                k = (d - 75) / d
+                f["start"] = (sx + (pos[0] - sx) * k, sy + (pos[1] - sy) * k)
         if self.state == "tree" and f["moved"]:
             self.scroll -= pos[0] - f["pos"][0]
             self.scroll_y -= pos[1] - f["pos"][1]
@@ -6023,6 +6346,9 @@ class Game:
     def up(self, fid):
         # отпускание пальца никогда не стреляет: огонь только кнопкой
         f = self.fingers.pop(fid, None)
+        if f and f["role"] in ("move", "aim", None) and not f["moved"] and self.state == "battle" \
+                and self.battle.result is None and not self.battle.arty_map:
+            self.battle.tap_lock(*f["start"])
         if f and f["role"] == "arty" and not f["moved"] and self.state == "battle" and self.battle.arty_map:
             b = self.battle  # короткое касание ставит прицел в эту точку
             b.set_aim(b.origin[0] + f["pos"][0] / SIGHT_ZOOM, b.origin[1] + f["pos"][1] / SIGHT_ZOOM)
@@ -6060,7 +6386,7 @@ class Game:
     def shoot(self):
         b = self.battle
         manual = self.anim - self.aimed < 4 or any(f["role"] == "aim" for f in self.fingers.values())
-        if self.save["autoaim"] and not manual:
+        if b.lock or self.save["autoaim"] and not manual:
             b.auto_aim()
         else:
             b.fire(b.player)
@@ -6135,8 +6461,8 @@ class Game:
         for f in self.fingers.values():
             dx, dy = f["pos"][0] - f["start"][0], f["pos"][1] - f["start"][1]
             d = math.hypot(dx, dy)
-            if f["role"] == "move" and d > 8:
-                k = min(1, d / 65) / d
+            if f["role"] == "move" and d > 6:
+                k = min(1, d / 52) / d
                 move = [dx * k, dy * k]
             elif f["role"] == "aim" and d > 30:
                 aim = math.atan2(dy, dx)
@@ -6327,7 +6653,7 @@ class Game:
         edge = (255, 255, 255) if cat else (245, 210, 90)
         pygame.draw.rect(s, edge if active else (150, 156, 130), r, 3 if active else 1, border_radius=8)
         hull, tur = self.base_sprite(i, self.my_color(i), self.save["marks"].get(c["id"], 0))
-        k = 46 / hull.get_width() * 1.5
+        k = 46 / hull.get_width() * 1.75
         key = ("icon", i, hull)
         icon = self.icons.get(key)
         if icon is None:
