@@ -546,11 +546,36 @@ def path_hits(places, start, way):
 
 LIGHTS = ((235, 70, 55), (240, 200, 60), (90, 220, 100))
 # прозвища ботов, чтобы бой выглядел живее
-NICKS = ["Витя2009", "SanychTank", "Кот_в_танке", "DeadEye", "Max_Power", "Дед Мазай", "xXWolfXx", "Артём_про",
-         "BlitzKing", "Серый", "NoobMaster", "Пельмень", "IronFox", "Misha_77", "Тихий", "Zheka", "Гусь",
-         "Sniper_UA", "Танкист87", "Kirill", "Бульдозер", "Vova_X", "Лёха", "Panzer_Joe", "Ночной Волк",
-         "Dimon4ik", "Шустрый", "Old_Dog", "Маруся", "Tomek", "Hans_W", "Nikita", "Барсук", "Ghost13",
-         "Andriy", "Калач", "Rambo", "Саня_Танк", "Lucky", "Borsch", "Ярик", "Frost", "Дядя Коля", "Kaktus"]
+def make_nicks(total=5000):
+    """несколько тысяч разных прозвищ из имён, слов и приписок; список всегда один и тот же"""
+    names = ("Витя Саня Лёха Дима Макс Артём Коля Вова Серёга Паша Игорь Женя Андрей Никита Кирилл Ваня Олег Юра Миша "
+             "Толик Гриша Стас Влад Рома Денис Богдан Тарас Ярик Назар Остап Маша Настя Катя Даша Оля Misha Sanya "
+             "Dimon Zheka Vova Kirill Andriy Taras Maks Artem Denis Vlad Roman Bogdan Alex John Mike Nick Tom Hans "
+             "Fritz Pierre Marco Carlos Pedro Janek Tomek Kuba Piotr Anna Kate Lisa Emma").split()
+    words = ("Волк Медведь Барсук Ёж Гусь Кот Лис Тигр Орёл Сокол Ворон Бобёр Кабан Лось Шмель Пельмень Калач Борщ "
+             "Бульдозер Танкист Снайпер Рыбак Дед Батя Шеф Капитан Wolf Bear Fox Tiger Eagle Hawk Raven Shark Cobra "
+             "Viper Panther Dragon Ghost Shadow Storm Frost Blaze Hunter Sniper Ranger Rider Joker Ninja Samurai "
+             "Viking Pirate King Boss Tank Panzer Turbo Rocket Thunder Iron Steel Lucky Crazy Silent Dark").split()
+    firsts = ("Злой Тихий Шустрый Дикий Ночной Старый Хитрый Бравый Грозный Сонный Big Mad Old Red Black Iron Dark "
+              "Crazy Super Mega Silent Lucky").split()
+    tails = ("Tank UA pro YT TV GG XD Play Game Top Best One Boy Man").split()
+    rng = random.Random(2026)
+    number = lambda: str(rng.randrange(1980, 2016) if rng.random() < 0.3 else rng.randrange(1, 1000))
+    made = dict.fromkeys(("Дед Мазай", "Кот_в_танке", "DeadEye", "Max_Power", "NoobMaster", "BlitzKing", "Дядя Коля"))
+    while len(made) < total:
+        name, word = rng.choice(names), rng.choice(words)
+        nick = rng.choice((
+            lambda: name + number(), lambda: name + "_" + number(), lambda: name + "_" + rng.choice(tails),
+            lambda: word + number(), lambda: word + "_" + rng.choice(tails),
+            lambda: rng.choice(firsts) + " " + word, lambda: rng.choice(firsts) + word + number(),
+            lambda: "xX" + word + "Xx", lambda: name + " " + word, lambda: word + "_" + name,
+            lambda: name, lambda: word))()
+        if len(nick) <= 16:
+            made[nick] = None
+    return list(made)
+
+
+NICKS = make_nicks()
 # порог отхода, когда прятаться на перезарядке, и дистанция боя
 TEMPERS = {"rush": (0.18, 3.5, 0.75), "calm": (0.3, 1.8, 1.0), "careful": (0.45, 1.0, 1.15)}
 BY_ID = {c["id"]: i for i, c in enumerate(CLASSES)}
@@ -4610,8 +4635,12 @@ class Battle:
             fill((20, 20, 20), (x - 31, y - 1, 62, 8))
             col = (240, 214, 90) if t.player else (100, 210, 130) if t.team == 0 else (230, 90, 70)
             fill(col, (x - 30, y, int(60 * t.hp / t.maxhp), 6))
-            game.text(surf, t.name, 18, (x, y - 9), (255, 255, 255) if t.player
-                      else (160, 240, 180) if t.team == 0 else (255, 150, 135))
+            name_color = (255, 255, 255) if t.player else (160, 240, 180) if t.team == 0 else (255, 150, 135)
+            if t.spec is BOSS:
+                game.text(surf, t.name, 18, (x, y - 9), name_color)
+                continue
+            game.text(surf, t.spec["name"], 16, (x, y - 8), name_color)
+            game.text(surf, t.name, 19, (x, y - 22), name_color, raw=not t.player)
         if p.alive:
             x, y, a = p.x - ox, p.y - oy, p.turret
             aimed = self.sighted(p, a)
@@ -4844,7 +4873,11 @@ class Replay:
                 s.fill((20, 20, 20), (px - 31, py - 1, 62, 8))
                 col = (240, 214, 90) if i == 0 else (100, 210, 130) if team == 0 else (230, 90, 70)
                 s.fill(col, (px - 30, py, int(60 * min(1, hp / maxhp)), 6))
-                g.text(s, name, 18, (px, py - 9), col, raw=i != 0)
+                if tid == "boss":
+                    g.text(s, name, 18, (px, py - 9), col)
+                else:
+                    g.text(s, CLASSES[BY_ID[tid]]["name"] if tid in BY_ID else "", 16, (px, py - 8), col)
+                    g.text(s, name, 19, (px, py - 22), col, raw=i != 0)
         self.controls(s, meta, live)
 
     def controls(self, s, meta, live):
