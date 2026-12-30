@@ -545,6 +545,14 @@ def path_hits(places, start, way):
 
 
 LIGHTS = ((235, 70, 55), (240, 200, 60), (90, 220, 100))
+# прозвища ботов, чтобы бой выглядел живее
+NICKS = ["Витя2009", "SanychTank", "Кот_в_танке", "DeadEye", "Max_Power", "Дед Мазай", "xXWolfXx", "Артём_про",
+         "BlitzKing", "Серый", "NoobMaster", "Пельмень", "IronFox", "Misha_77", "Тихий", "Zheka", "Гусь",
+         "Sniper_UA", "Танкист87", "Kirill", "Бульдозер", "Vova_X", "Лёха", "Panzer_Joe", "Ночной Волк",
+         "Dimon4ik", "Шустрый", "Old_Dog", "Маруся", "Tomek", "Hans_W", "Nikita", "Барсук", "Ghost13",
+         "Andriy", "Калач", "Rambo", "Саня_Танк", "Lucky", "Borsch", "Ярик", "Frost", "Дядя Коля", "Kaktus"]
+# порог отхода, когда прятаться на перезарядке, и дистанция боя
+TEMPERS = {"rush": (0.18, 3.5, 0.75), "calm": (0.3, 1.8, 1.0), "careful": (0.45, 1.0, 1.15)}
 BY_ID = {c["id"]: i for i, c in enumerate(CLASSES)}
 BOSS = dict(cat="", id="boss", name="Колосс", nation=0, tier=4, kind="h", role="босс", short="", hp=6500 * HP_SCALE, speed=74, turn=1.2,
             tturn=1.7, dmg=270 * DMG_SCALE, reload=4.2, view=900, r=46, armor=(0.6, 0.85, 1.3), burst=2, splash=60,)
@@ -735,7 +743,15 @@ AVATARS = [
     ("Череп", (60, 30, 36), (232, 228, 214), "skull"), ("Пламя", (60, 34, 24), (250, 140, 40), "flame"),
     ("Молния", (50, 44, 90), (255, 230, 90), "bolt"), ("Снежинка", (44, 96, 130), (235, 248, 255), "snow"),
     ("Корона", (96, 34, 60), (250, 205, 70), "crown"), ("Мишень", (60, 60, 60), (240, 90, 70), "target"),
-    ("Ракета", (22, 28, 56), (225, 232, 240), "rocket"), ("Призрак", (30, 66, 74), (130, 235, 235), "ghost")]
+    ("Ракета", (22, 28, 56), (225, 232, 240), "rocket"), ("Призрак", (30, 66, 74), (130, 235, 235), "ghost"),
+    ("Дракон", (84, 24, 30), (90, 200, 110), "dragon"), ("Орёл", (34, 74, 120), (130, 90, 56), "eagle"),
+    ("Панда", (70, 130, 90), (244, 244, 238), "panda"), ("Тигр", (40, 60, 50), (240, 150, 40), "tiger"),
+    ("Акула", (20, 90, 130), (150, 170, 190), "shark"), ("Робот", (56, 40, 84), (176, 190, 206), "robot"),
+    ("Каска", (150, 128, 84), (96, 116, 70), "helmet"), ("Якорь", (26, 50, 92), (222, 230, 240), "anchor"),
+    ("Клинки", (90, 40, 40), (220, 226, 234), "swords"), ("Медаль", (36, 52, 66), (246, 196, 60), "medal"),
+    ("Клевер", (28, 70, 40), (100, 220, 100), "clover"), ("Солнце", (60, 130, 190), (255, 214, 60), "sun"),
+    ("Луна", (16, 20, 48), (236, 232, 200), "moon"), ("Ниндзя", (110, 30, 36), (38, 40, 52), "ninja"),
+    ("Пришелец", (44, 26, 70), (140, 230, 120), "alien"), ("Планета", (12, 14, 34), (230, 150, 90), "planet")]
 # название, верх неба, низ неба, горы, земля, частицы
 BACKDROPS = [
     ("Зима", (60, 90, 130), (180, 200, 220), (110, 130, 160), (215, 224, 232), "snow"),
@@ -747,7 +763,17 @@ BACKDROPS = [
     ("Сияние", (6, 16, 36), (30, 80, 90), (18, 40, 56), (190, 208, 220), "aurora"),
     ("Весна", (120, 180, 235), (225, 240, 250), (110, 160, 110), (120, 170, 80), "petals"),
     ("Космос", (4, 4, 14), (30, 14, 56), (50, 40, 70), (86, 80, 100), "stars"),
-    ("Золото", (60, 44, 10), (214, 170, 60), (110, 82, 30), (90, 70, 34), "sparks")]
+    ("Золото", (60, 44, 10), (214, 170, 60), (110, 82, 30), (90, 70, 34), "sparks"),
+    ("Дождь", (44, 54, 70), (120, 136, 150), (62, 76, 84), (68, 78, 62), "rain"),
+    ("Светлячки", (10, 24, 40), (40, 90, 90), (16, 46, 40), (24, 40, 26), "fireflies"),
+    ("Осень", (110, 150, 190), (246, 214, 160), (170, 94, 40), (140, 96, 44), "leaves"),
+    ("Гроза", (18, 18, 34), (76, 70, 110), (34, 34, 54), (44, 46, 44), "storm"),
+    ("Город", (40, 30, 70), (240, 150, 110), (44, 40, 66), (56, 54, 62), "city"),
+    ("Море", (60, 140, 210), (200, 232, 244), (40, 116, 160), (214, 190, 134), "sea"),
+    ("Вулкан", (30, 10, 16), (160, 54, 30), (46, 26, 28), (36, 28, 28), "volcano"),
+    ("Сакура", (150, 160, 220), (255, 214, 224), (180, 120, 160), (130, 160, 96), "sakura"),
+    ("Рассвет", (50, 60, 120), (255, 180, 130), (90, 80, 130), (74, 76, 66), "sunrise"),
+    ("Марс", (90, 40, 30), (230, 140, 90), (140, 66, 40), (170, 90, 54), "mars")]
 FREE_AVATARS, FREE_BGS = (0, 1, 2), (0, 1)
 
 
@@ -851,11 +877,136 @@ def draw_avatar(size, index):
         for s in (-1, 1):
             poly((220, 80, 60), (100 + s * 28, 98), (100 + s * 56, 148), (100 + s * 28, 134))
         poly((255, 170, 40), (80, 134), (120, 134), (100, 178))
+    elif art == "dragon":
+        poly(c, (46, 30), (86, 62), (114, 62), (154, 30), (148, 92), (132, 150), (100, 174), (68, 150), (52, 92))
+        for s in (-1, 1):
+            poly((250, 220, 110), (100 + s * 46, 36), (100 + s * 30, 70), (100 + s * 58, 62))
+            poly((255, 210, 60), (100 + s * 40, 88), (100 + s * 12, 100), (100 + s * 34, 106))
+            d.circle(img, dark, (100 + s * 14, 148), 6)
+        poly(shade(c, .65), (100, 62), (112, 96), (100, 132), (88, 96))
+    elif art == "eagle":
+        d.circle(img, (244, 242, 232), (100, 92), 54)
+        poly(c, (40, 190), (58, 122), (100, 150), (142, 122), (160, 190))
+        poly((250, 186, 40), (88, 96), (134, 104), (146, 132), (124, 122), (100, 138))
+        eyes(78, 24, 9)
+        d.line(img, dark, (60, 60), (92, 70), 7)
+        d.line(img, dark, (140, 60), (108, 70), 7)
+    elif art == "panda":
+        for s in (-1, 1):
+            d.circle(img, dark, (100 + s * 48, 56), 24)
+        d.circle(img, c, (100, 108), 60)
+        for s in (-1, 1):
+            d.ellipse(img, dark, (100 + s * 26 - 17, 82, 34, 42))
+            d.circle(img, c, (100 + s * 24, 100), 8)
+            d.circle(img, dark, (100 + s * 23, 101), 4)
+        d.ellipse(img, dark, (88, 126, 24, 16))
+    elif art == "tiger":
+        for s in (-1, 1):
+            d.circle(img, c, (100 + s * 46, 58), 22)
+            d.circle(img, (250, 225, 200), (100 + s * 46, 60), 10)
+        d.circle(img, c, (100, 108), 60)
+        d.ellipse(img, (250, 244, 232), (64, 110, 72, 50))
+        for s in (-1, 1):
+            for y in (80, 104, 126):
+                poly(dark, (100 + s * 60, y - 6), (100 + s * 60, y + 8), (100 + s * 30, y + 4))
+        poly(dark, (92, 50), (100, 80), (108, 50))
+        eyes(94, 24, 9, (60, 140, 60))
+        poly(dark, (90, 118), (110, 118), (100, 130))
+    elif art == "shark":
+        poly(c, (100, 22), (134, 82), (166, 112), (138, 116), (132, 170), (68, 170), (62, 116), (34, 112), (66, 82))
+        poly((236, 240, 244), (72, 122), (128, 122), (118, 170), (82, 170))
+        poly((150, 30, 40), (78, 128), (122, 128), (100, 154))
+        for x in (84, 96, 108):
+            poly((255, 255, 255), (x, 128), (x + 8, 128), (x + 4, 138))
+        eyes(92, 24, 7)
+    elif art == "robot":
+        d.line(img, c, (100, 34), (100, 60), 7)
+        d.circle(img, (250, 90, 70), (100, 32), 11)
+        d.rect(img, c, (50, 58, 100, 100), border_radius=18)
+        for s in (-1, 1):
+            d.rect(img, shade(c, .7), (100 + s * 54 - 8, 88, 16, 36), border_radius=6)
+        d.rect(img, dark, (60, 76, 80, 36), border_radius=10)
+        eyes(94, 20, 10, (90, 240, 250))
+        for x in range(70, 132, 12):
+            d.line(img, dark, (x, 128), (x, 144), 5)
+    elif art == "helmet":
+        d.ellipse(img, c, (42, 46, 116, 130))
+        d.rect(img, back, (30, 122, 140, 70))
+        d.rect(img, shade(c, .7), (32, 110, 136, 20), border_radius=10)
+        d.ellipse(img, shade(c, 1.3), (70, 56, 34, 20))
+        pts = [(100 + math.sin(i * math.pi / 5) * (20 if i % 2 == 0 else 8),
+                88 - math.cos(i * math.pi / 5) * (20 if i % 2 == 0 else 8)) for i in range(10)]
+        poly((220, 60, 50), *pts)
+        d.arc(img, shade(c, .5), (58, 100, 84, 66), math.pi, math.tau, 7)
+    elif art == "anchor":
+        d.circle(img, c, (100, 48), 18, 9)
+        d.line(img, c, (100, 64), (100, 164), 13)
+        d.line(img, c, (68, 84), (132, 84), 11)
+        d.arc(img, c, (44, 68, 112, 98), math.pi, math.tau, 13)
+        for s in (-1, 1):
+            poly(c, (100 + s * 68, 100), (100 + s * 40, 120), (100 + s * 64, 130))
+    elif art == "swords":
+        for s in (-1, 1):
+            d.line(img, c, (100 - s * 54, 46), (100 + s * 36, 136), 13)
+            poly(c, (100 - s * 66, 34), (100 - s * 44, 48), (100 - s * 56, 60))
+            d.line(img, (240, 196, 70), (100 + s * 16, 144), (100 + s * 48, 112), 11)
+            d.line(img, (150, 100, 50), (100 + s * 34, 134), (100 + s * 58, 158), 13)
+    elif art == "medal":
+        poly((210, 60, 50), (62, 24), (90, 24), (112, 90), (86, 98))
+        poly((60, 110, 190), (138, 24), (110, 24), (88, 90), (114, 98))
+        d.circle(img, shade(c, .7), (100, 124), 50)
+        d.circle(img, c, (100, 124), 42)
+        pts = [(100 + math.sin(i * math.pi / 5) * (30 if i % 2 == 0 else 13),
+                126 - math.cos(i * math.pi / 5) * (30 if i % 2 == 0 else 13)) for i in range(10)]
+        poly(shade(c, 1.3), *pts)
+    elif art == "clover":
+        d.line(img, shade(c, .6), (102, 100), (130, 172), 11)
+        for dx, dy in ((0, -34), (34, 0), (0, 34), (-34, 0)):
+            d.circle(img, c, (100 + dx, 96 + dy), 30)
+            d.line(img, shade(c, .65), (100, 96), (100 + dx, 96 + dy), 5)
+    elif art == "sun":
+        for i in range(12):
+            a = i * math.pi / 6
+            poly(c, (100 + math.cos(a) * 76, 100 + math.sin(a) * 76),
+                 (100 + math.cos(a - .2) * 50, 100 + math.sin(a - .2) * 50),
+                 (100 + math.cos(a + .2) * 50, 100 + math.sin(a + .2) * 50))
+        d.circle(img, c, (100, 100), 42)
+        eyes(92, 16, 6)
+        d.arc(img, dark, (78, 88, 44, 34), math.pi, math.tau, 5)
+    elif art == "moon":
+        d.circle(img, c, (96, 100), 58)
+        d.circle(img, shade(back, 1.25), (126, 82), 48)
+        for x, y, r in ((150, 62, 5), (160, 118, 4), (132, 40, 3), (146, 150, 3)):
+            d.circle(img, c, (x, y), r)
+    elif art == "ninja":
+        d.circle(img, c, (100, 102), 60)
+        d.rect(img, (240, 200, 160), (50, 76, 100, 36), border_radius=16)
+        eyes(94, 22, 8)
+        d.line(img, dark, (66, 78), (92, 86), 6)
+        d.line(img, dark, (134, 78), (108, 86), 6)
+        poly((200, 50, 50), (150, 60), (184, 44), (170, 76), (186, 96), (154, 78))
+    elif art == "alien":
+        poly(c, (100, 30), (150, 50), (160, 92), (124, 148), (100, 170), (76, 148), (40, 92), (50, 50))
+        for s in (-1, 1):
+            poly(dark, (100 + s * 14, 104), (100 + s * 46, 74), (100 + s * 46, 104), (100 + s * 26, 118))
+            d.circle(img, (255, 255, 255), (100 + s * 36, 90), 5)
+        d.line(img, dark, (90, 144), (110, 144), 4)
+    elif art == "planet":
+        d.circle(img, c, (100, 100), 48)
+        d.arc(img, shade(c, .7), (56, 66, 88, 60), math.pi, math.tau, 8)
+        d.circle(img, shade(c, 1.25), (84, 80), 12)
+        d.arc(img, (230, 220, 180), (24, 78, 152, 52), math.pi * .85, math.pi * 2.15, 8)
+        for x, y in ((48, 50), (156, 56), (60, 158), (150, 150)):
+            d.circle(img, (240, 244, 255), (x, y), 4)
     else:  # призрак
         d.circle(img, c, (100, 86), 50)
         poly(c, (50, 86), (150, 86), (150, 166), (125, 146), (100, 166), (75, 146), (50, 166))
         eyes(86, 20, 11)
-    d.circle(img, (228, 214, 150), (100, 100), 98, 6)
+    gloss = pygame.Surface((200, 200), pygame.SRCALPHA)
+    d.ellipse(gloss, (255, 255, 255, 34), (30, 12, 140, 76))  # блик сверху
+    img.blit(gloss, (0, 0))
+    d.circle(img, (120, 98, 46), (100, 100), 98, 9)
+    d.circle(img, (236, 218, 150), (100, 100), 96, 5)
     return pygame.transform.smoothscale(img, (size, size))
 
 
@@ -866,8 +1017,8 @@ def draw_backdrop(index):
     d = pygame.draw
     rng = random.Random(100 + index)
     mix = lambda a, b, k: tuple(int(x + (y - x) * k) for x, y in zip(a, b))
-    for y in range(0, 400, 4):
-        img.fill(mix(top, low, y / 400), (0, y, W, 4))
+    for y in range(400):
+        img.fill(mix(top, low, y / 400), (0, y, W, 1))
     if extra == "stars":
         for _ in range(130):
             img.fill((230, 235, 255), (rng.randrange(W), rng.randrange(300), 2, 2))
@@ -878,15 +1029,51 @@ def draw_backdrop(index):
             pts = [(x, 90 + n * 34 + math.sin(x / 110 + n * 2) * 36) for x in range(0, W + 40, 40)]
             d.lines(veil, col, False, pts, 40)
         img.blit(veil, (0, 0))
-    else:
-        d.circle(img, mix(low, (255, 250, 210), 0.7), (760, 140), 46)
+    elif extra not in ("rain", "storm", "city"):
+        sun = (760, 260) if extra == "sunrise" else (760, 140)
+        halo = pygame.Surface((300, 300), pygame.SRCALPHA)
+        for r in range(150, 46, -8):
+            d.circle(halo, (255, 244, 200, 10), (150, 150), r)
+        img.blit(halo, (sun[0] - 150, sun[1] - 150))
+        d.circle(img, mix(low, (255, 250, 210), 0.7), sun, 46)
+        for x, y in ((150, 90), (430, 130), (600, 70)):  # облака
+            if extra in ("", "petals", "leaves", "sea", "sakura", "snow"):
+                for dx, dy, r in ((0, 0, 26), (30, -10, 32), (62, 2, 24), (30, 10, 26)):
+                    d.circle(img, mix(low, (255, 255, 255), 0.75), (x + dx, y + dy), r)
     for layer, base in ((0, 300), (1, 360)):
         pts = [(0, H)]
         for x in range(0, W + 120, 120):
             pts.append((x, base - rng.randrange(20, 130 - layer * 50)))
         pts.append((W, H))
         d.polygon(img, mix(low, hills, 0.55 + layer * 0.45), pts)
+    if extra == "city":
+        for x in range(0, W, 62):
+            tall = rng.randrange(70, 220)
+            d.rect(img, shade(hills, 0.8), (x, 392 - tall, 54, tall))
+            for wx in range(x + 8, x + 48, 14):
+                for wy in range(398 - tall, 372, 18):
+                    if rng.random() < 0.45:
+                        img.fill((255, 214, 120), (wx, wy, 6, 8))
+    elif extra == "volcano":
+        d.polygon(img, shade(hills, 0.8), [(120, 392), (290, 150), (350, 150), (520, 392)])
+        d.polygon(img, (255, 120, 40), [(290, 150), (350, 150), (336, 172), (322, 160), (318, 250), (306, 166)])
+        for n in range(9):
+            d.circle(img, mix(top, (90, 80, 80), 0.6), (320 + n * 16, 128 - n * 12), 16 + n * 3)
+    elif extra in ("leaves", "sakura", "fireflies", "rain"):
+        for x in range(20, W, 74):
+            h = rng.randrange(50, 110)
+            leaf = {"leaves": rng.choice(((214, 110, 36), (196, 60, 34), (230, 170, 40))),
+                    "sakura": rng.choice(((255, 170, 196), (246, 144, 180))),
+                    "fireflies": (16, 40, 30), "rain": (46, 66, 54)}[extra]
+            d.rect(img, shade(hills, 0.55), (x - 5, 394 - h, 10, h))
+            for dx, dy, r in ((0, -h, 30), (-20, -h + 20, 22), (20, -h + 20, 22)):
+                d.circle(img, leaf, (x + dx, 390 + dy), r)
     img.fill(ground, (0, 390, W, H - 390))
+    if extra == "sea":
+        img.fill((46, 130, 184), (0, 360, W, 34))
+        for _ in range(60):
+            x, y = rng.randrange(W), rng.randrange(364, 390)
+            d.line(img, (170, 214, 236), (x, y), (x + rng.randrange(10, 34), y), 2)
     for _ in range(50):
         x, y = rng.randrange(W), rng.randrange(398, H)
         d.ellipse(img, shade(ground, 0.9), (x, y, rng.randrange(20, 90), rng.randrange(4, 12)))
@@ -905,6 +1092,26 @@ def draw_backdrop(index):
         col = {"snow": (245, 248, 255), "sparks": (255, 190, 70), "petals": (255, 190, 210)}[extra]
         for _ in range(170):
             d.circle(img, col, (rng.randrange(W), rng.randrange(H)), rng.choice((1, 2, 2, 3)))
+    elif extra in ("rain", "storm"):
+        for _ in range(230):
+            x, y = rng.randrange(W), rng.randrange(H)
+            d.line(img, (170, 196, 226), (x, y), (x - 6, y + 18), 1)
+        if extra == "storm":
+            for x in (220, 640):
+                d.lines(img, (255, 250, 190), False, [(x, 0), (x - 26, 80), (x + 6, 92), (x - 34, 190),
+                                                      (x - 12, 196), (x - 40, 290)], 4)
+    elif extra in ("fireflies", "leaves", "sakura"):
+        cols = {"fireflies": ((230, 255, 120),), "leaves": ((224, 120, 40), (200, 70, 34), (236, 176, 48)),
+                "sakura": ((255, 184, 206), (255, 220, 232))}[extra]
+        for _ in range(90):
+            x, y, col = rng.randrange(W), rng.randrange(80, H), rng.choice(cols)
+            if extra == "fireflies":
+                glow = pygame.Surface((20, 20), pygame.SRCALPHA)
+                d.circle(glow, col + (60,), (10, 10), 9)
+                d.circle(glow, col, (10, 10), 3)
+                img.blit(glow, (x, y))
+            else:
+                d.ellipse(img, col, (x, y, rng.randrange(6, 12), rng.randrange(4, 7)))
     return img
 
 
@@ -982,7 +1189,101 @@ def open_chest(save, rank=0):
 DIFFS = [("Легко", 0.17, 1.35, 0.8), ("Норма", 0.09, 1.1, 1.0), ("Сложно", 0.035, 1.0, 1.3)]
 CAMOS = [("Штатный", 0, (86, 150, 120)), ("Песчаный", 300, (196, 170, 108)),
          ("Зимний", 500, (200, 210, 216)), ("Ночной", 800, (78, 86, 128)),
-         ("Алый", 1500, (176, 66, 84)), ("Золотой", 3000, (232, 190, 58))]
+         ("Алый", 1500, (176, 66, 84)), ("Золотой", 3000, (232, 190, 58)),
+         ("Лесной", 900, (92, 122, 66)), ("Пустынные пятна", 900, (200, 172, 112)),
+         ("Городской", 1200, (142, 146, 150)), ("Зимние пятна", 1200, (222, 228, 230)),
+         ("Тигр", 1800, (214, 146, 52)), ("Цифра лес", 2000, (100, 124, 84)),
+         ("Цифра море", 2000, (84, 122, 150)), ("Осколки", 2200, (150, 140, 108)),
+         ("Лава", 3500, (74, 56, 56)), ("Неон", 4000, (48, 50, 76))]
+# рисунок каждой окраски и два его цвета
+CAMO_STYLE = [None, ("blobs", (172, 146, 92), (222, 200, 148)), ("blobs", (242, 246, 250), (140, 156, 170)),
+              ("stripes", (48, 52, 90), (110, 122, 170)), ("stripes", (116, 32, 52), (226, 116, 108)),
+              ("shine", (176, 134, 34), (255, 236, 150)), ("blobs", (48, 72, 40), (130, 104, 64)),
+              ("blobs", (150, 112, 68), (232, 214, 164)), ("blocks", (86, 90, 98), (206, 208, 208)),
+              ("blobs", (130, 146, 156), (92, 104, 112)), ("tiger", (38, 30, 26), (240, 188, 92)),
+              ("pixels", (50, 72, 44), (150, 160, 112)), ("pixels", (38, 62, 96), (150, 188, 204)),
+              ("splinter", (86, 66, 48), (104, 120, 74)), ("cracks", (255, 110, 30), (255, 208, 70)),
+              ("neon", (50, 240, 220), (245, 70, 200))]
+
+
+def camo_color(index):
+    """цвет с номером рисунка: так картинка танка знает, что на нём нарисовать"""
+    return CAMOS[index][2] + (index,) if index else CAMOS[index][2]
+
+
+def camo_pattern(index, size, base):
+    """лист краски с рисунком; рисуется вдвое крупнее и сглаживается"""
+    style, one, two = CAMO_STYLE[index]
+    big = size * 2
+    img = pygame.Surface((big, big), pygame.SRCALPHA)
+    img.fill(base)
+    rng = random.Random(index * 977)
+    d = pygame.draw
+    u = big / 16
+    spot = lambda: (rng.uniform(0, big), rng.uniform(0, big))
+    if style == "blobs":
+        for color, count in ((one, 26), (two, 18)):
+            for _ in range(count):
+                x, y = spot()
+                for _ in range(4):
+                    d.circle(img, color, (int(x + rng.uniform(-u, u)), int(y + rng.uniform(-u, u))),
+                             int(rng.uniform(0.45, 0.95) * u))
+    elif style == "stripes":
+        for k in range(-10, 20, 3):
+            d.line(img, one, (k * u * 1.2, 0), (k * u * 1.2 + big * 0.5, big), int(u * 1.1))
+            d.line(img, two, (k * u * 1.2 + u * 1.3, 0), (k * u * 1.2 + u * 1.3 + big * 0.5, big), int(u * 0.3))
+    elif style == "tiger":
+        for _ in range(46):
+            x, y = spot()
+            long, wide = rng.uniform(1.4, 3.4) * u, rng.uniform(0.25, 0.55) * u
+            d.polygon(img, one, [(x, y - long), (x + wide, y), (x + wide * 0.3, y + long), (x - wide, y + u * 0.3)])
+        for _ in range(16):
+            x, y = spot()
+            d.line(img, two, (x, y - u), (x + u * 0.4, y + u), int(u * 0.3))
+    elif style in ("pixels", "blocks"):
+        cell = int(u * (0.75 if style == "pixels" else 1.4))
+        for color, count in ((one, 80 if style == "pixels" else 30), (two, 56 if style == "pixels" else 22)):
+            for _ in range(count):
+                x, y = rng.randrange(0, big, cell), rng.randrange(0, big, cell)
+                for _ in range(5 if style == "pixels" else 2):
+                    img.fill(color, (x, y, cell, cell))
+                    x, y = x + rng.choice((-cell, 0, cell)), y + rng.choice((-cell, 0, cell))
+    elif style == "splinter":
+        for color in (one, two) * 14:
+            x, y = spot()
+            d.polygon(img, color, [(x + rng.uniform(-4, 4) * u, y + rng.uniform(-3, 3) * u) for _ in range(3)])
+    elif style == "cracks":
+        for _ in range(34):
+            x, y = spot()
+            pts = [(x, y)]
+            for _ in range(4):
+                x, y = x + rng.uniform(-2, 2) * u, y + rng.uniform(-2, 2) * u
+                pts.append((x, y))
+            d.lines(img, one, False, pts, int(u * 0.45))
+            d.lines(img, two, False, pts, max(2, int(u * 0.14)))
+    elif style == "neon":
+        for k in range(1, 16, 3):
+            d.line(img, one, (0, k * u), (big, k * u + u * 2), max(2, int(u * 0.22)))
+            d.line(img, two, (k * u, 0), (k * u - u * 2, big), max(2, int(u * 0.22)))
+    else:  # блеск
+        for k in range(-8, 24, 5):
+            d.line(img, one, (k * u, 0), (k * u - big * 0.4, big), int(u * 2))
+            d.line(img, two, (k * u + u * 1.6, 0), (k * u + u * 1.6 - big * 0.4, big), int(u * 0.6))
+    return pygame.transform.smoothscale(img, (size, size))
+
+
+def paint_camo(surf, index, color, tone):
+    """накладывает рисунок только на крашеные части, гусеницы и контуры остаются"""
+    size = surf.get_width()
+    for k in (1.0, 0.68, 0.5):
+        body = shade(color, k * tone) if k != 0.5 else shade(color, 0.5)
+        mask = pygame.mask.from_threshold(surf, body, (2, 2, 2, 255))
+        if not mask.count():
+            continue
+        sheet = camo_pattern(index, size, color)
+        level = int(clamp(255 * k * tone, 0, 255))
+        sheet.fill((level, level, level), special_flags=pygame.BLEND_RGB_MULT)
+        mask.to_surface(surf, setsurface=sheet, unsetcolor=None)
 MODES = [("capture", "Захват", "Удержите центр или уничтожьте всех. 5 на 5"),
          ("team", "Командный бой", "Танки возрождаются. Первые 12 побед"),
          ("ffa", "Каждый за себя", "Восемь танков. Первый до 6 побед"),
@@ -1180,7 +1481,7 @@ def upgrade_save(old=None):
                 best_dmg=0, best_kills=0, best_wave=0, boss_kills=0, camos=[], awards=[],
                 tank_id="ms1", garage=[], researched=[], mods={}, tank_xp={}, equip={}, equip_owned={},
                 crew={}, daily={}, res_mods={}, moe={}, marks={}, chests=0, spotted=0, q={}, extra="boost",
-                load={}, owned_mods={}, away={}, avatar=0, bg=0, avatars=[], bgs=[])
+                load={}, owned_mods={}, away={}, avatar=0, bg=0, avatars=[], bgs=[], tstats={})
     data.update(old or {})
     if "st" not in data:  # раньше рекорды считались со всех режимов: начинаем заново
         data.update(st={}, best_dmg=0, best_kills=0)
@@ -1435,6 +1736,64 @@ class Accounts:
         self.data["accounts"][name] = acc
         self.write()
         return name
+
+
+# ---------------------------------------------------------------- реплеи
+REPLAY_STEP, REPLAY_KEEP = 0.2, 10  # шаг записи в секундах и сколько последних боёв хранится
+
+
+def replay_folder(owner):
+    return os.path.join(FOLDER, "ovrag_replays", hashlib.sha1(owner.encode("utf-8")).hexdigest()[:16])
+
+
+def replay_index(owner):
+    """список боёв, новые сверху"""
+    stored = read_json(os.path.join(replay_folder(owner), "index.json"))
+    return stored if isinstance(stored, list) else []
+
+
+def replay_write(owner, index):
+    """последние бои и избранные остаются, прочие удаляются"""
+    keep = [e for i, e in enumerate(index) if i < REPLAY_KEEP or e["fav"]]
+    folder = replay_folder(owner)
+    path = os.path.join(folder, "index.json")
+    try:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(keep, f, ensure_ascii=False)
+        os.replace(path + ".tmp", path)
+        for e in index:
+            if e not in keep:
+                os.remove(os.path.join(folder, e["id"] + ".rp"))
+    except OSError:
+        pass
+
+
+def replay_add(owner, entry, data):
+    try:
+        os.makedirs(replay_folder(owner), exist_ok=True)
+        entry["id"] = "%d_%d" % (int(time.time() * 1000), random.randrange(10000))
+        packed = zlib.compress(json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8"), 6)
+        with open(os.path.join(replay_folder(owner), entry["id"] + ".rp"), "wb") as f:
+            f.write(packed)
+    except OSError:
+        return
+    replay_write(owner, [entry] + replay_index(owner))
+
+
+def replay_star(owner, rid):
+    index = replay_index(owner)
+    for e in index:
+        if e["id"] == rid:
+            e["fav"] = not e["fav"]
+    replay_write(owner, index)
+
+
+def replay_load(owner, rid):
+    try:
+        with open(os.path.join(replay_folder(owner), rid + ".rp"), "rb") as f:
+            return json.loads(zlib.decompress(f.read()).decode("utf-8"))
+    except (OSError, ValueError, zlib.error):
+        return None
 
 
 def store_save(data=None):
@@ -1998,6 +2357,8 @@ def draw_symbol(surf, nation, x, y, r):
 def make_sprites(spec, color, marks=0):
     """у каждой машины свой облик: форма корпуса и башни, ствол и мелкие детали зависят от неё самой"""
     rng = random.Random(zlib.crc32(("%s %s" % (spec["id"], spec["name"])).encode("utf-8")))
+    camo = color[3] if len(color) > 3 else 0
+    color = tuple(color[:3])
     tone = rng.uniform(0.9, 1.12)
     light, dark = shade(color, tone), shade(color, 0.68 * tone)
     ink = (30, 30, 28)
@@ -2148,6 +2509,9 @@ def make_sprites(spec, color, marks=0):
                              (tx - rad - r // 2, cy - side * rad), 1)
     for n in range(marks):
         draw_symbol(tur, nation, tx + barrel - r // 3 - 3 - n * 9, cy, 4)
+    if camo:
+        paint_camo(hull, camo, color, tone)
+        paint_camo(tur, camo, color, tone)
     return hull.convert_alpha(), tur.convert_alpha()
 
 
@@ -2327,6 +2691,7 @@ class Tank:
         self.drum = self.loaded = self.spec.get("drum", 0)
         self.mm = armor_mm(self.spec)
         self.layout = module_layout(self.spec)
+        self.mind, self.temper = 0.6, "calm"  # умение бота и его характер
         self.burning, self.burn_tick, self.burn_by, self.ext_cool = 0.0, 0.0, None, 0.0
         self.rammed = {}  # когда с кем в последний раз сталкивались
         self.protect = 0.0  # защита сразу после возрождения
@@ -2350,6 +2715,7 @@ class Tank:
         self.think = random.random() * 0.6
         self.target = None
         self.prey = None  # за кем едет бот в выживании и боссе
+        self.memory, self.alarm, self.pause, self.lead_k, self.scan = None, None, 0.0, 1.0, 0.0
         self.goal = None
         self.error = 0.0
         self.stuck = 0
@@ -2411,9 +2777,9 @@ class Battle:
         cls = BY_ID[self.tid]
         spec = CLASSES[cls]
         self.tier = spec["tier"]
-        my_color = NATIONS[spec["nation"]][1] if save["camo"] == 0 else CAMOS[save["camo"]][2]
+        my_color = NATIONS[spec["nation"]][1] if save["camo"] == 0 else camo_color(save["camo"])
         ally_color, foe_color = (86, 150, 120), (188, 104, 78)
-        if save["camo"] == 4:
+        if save["camo"] in (4, 14):
             foe_color = (122, 96, 160)
         self.ally_color, self.foe_color = ally_color, foe_color
         start = SPAWN_FFA[5] if mode == "ffa" else SPAWN_A[0]
@@ -2481,6 +2847,11 @@ class Battle:
         self.wave_wait = 2.0
         self.intro, self.lineup_art = 0.0, {}
         self.lobs, self.arty_map, self.arty_aim = [], False, None
+        self.deaths = 0
+        self.owner = game.accounts.current
+        self.rec = dict(map=map_id, grid=[list(row) for row in self.grid], tanks=[], frames=[], events=[],
+                        breaks=[])
+        self.rec_ids, self.rec_clock = {}, REPLAY_STEP
         self.trails, self.traced, self.small_chunks = [], [], {}
         self.time = {"capture": 540, "team": 540, "ffa": 540, "waves": 960, "boss": 480, "revive": 480}[mode]
         self.full_time = self.time
@@ -2526,9 +2897,13 @@ class Battle:
     def add_bot(self, team, spot, color, cls=None):
         if cls is None:
             cls = self.match_class()
-        t = Tank(cls, team, tile_center(*spot), ALL[cls]["name"], color, ("g1", "t1", "e1"))
+        taken = {o.name for o in self.tanks}
+        nick = random.choice([n for n in NICKS if n not in taken] or NICKS)
+        t = Tank(cls, team, tile_center(*spot), nick, color, ("g1", "t1", "e1"))
+        t.mind = random.triangular(0.15, 1.0, 0.6)
+        t.temper = random.choice(("rush", "calm", "calm", "careful"))
         if random.random() < CAMO_CHANCE:
-            t.color = random.choice(CAMOS[1:])[2]
+            t.color = camo_color(random.randrange(1, len(CAMOS)))
         self.tanks.append(t)
         return t
 
@@ -2598,7 +2973,35 @@ class Battle:
     def say(self, msg, dur=2.5):
         self.message, self.msg_time = msg, dur
 
+    def record(self):
+        """кадр для реплея: где кто стоит и что летит"""
+        self.rec_clock = 0.0
+        rows = []
+        for t in self.tanks:
+            if not t.alive:
+                continue
+            i = self.rec_ids.get(t)
+            if i is None:
+                i = self.rec_ids[t] = len(self.rec["tanks"])
+                self.rec["tanks"].append([ALL[t.cls]["id"], list(t.color), t.name, t.team, t.maxhp, t.marks])
+            rows.append([i, int(t.x), int(t.y), int(math.degrees(t.angle)) % 360,
+                         int(math.degrees(t.turret)) % 360, int(math.ceil(t.hp)), 1 if t.burning > 0 else 0])
+        shells = [[int(q[0]), int(q[1]), int(q[2]), int(q[3]), q[6]] for q in self.shells]
+        self.rec["frames"].append([rows, shells])
+
+    def keep_replay(self):
+        """законченный бой уходит в реплеи того, кто его играл"""
+        if not self.owner or len(self.rec["frames"]) < 2:
+            return
+        self.record()
+        entry = dict(when=datetime.datetime.now().strftime("%d.%m %H:%M"), mode=self.mode,
+                     map=self.theme["name"], tank=CLASSES[BY_ID[self.tid]]["name"], result=self.result,
+                     dealt=int(self.player.dealt), kills=self.player.kills, fav=False)
+        replay_add(self.owner, entry, self.rec)
+
     def burst(self, x, y, n, color, speed, life):
+        if n >= 14:
+            self.rec["events"].append([len(self.rec["frames"]), int(x), int(y), n, list(color)])
         high = self.save["fx"]
         if not high:
             n //= 3
@@ -2911,6 +3314,8 @@ class Battle:
             t.hp = 1 + amount
         t.hp -= amount
         src.dealt += amount
+        if not t.player and src is not t:  # бот замечает, откуда прилетело
+            t.alarm = [src.x + random.uniform(-90, 90), src.y + random.uniform(-90, 90), 4.0]
         if src.alive and src is not t:
             src.hp = min(src.maxhp, src.hp + amount * src.perk("vampire"))
             if t.perk("thorns"):
@@ -3017,6 +3422,7 @@ class Battle:
     def kill(self, t, src):
         t.hp = 0
         t.queue = 0
+        self.deaths += t is self.player
         src.kills += 1
         self.score[src.team] = self.score.get(src.team, 0) + 1
         self.wrecks.append((t.x, t.y, t.r))
@@ -3255,6 +3661,7 @@ class Battle:
             self.break_tile(c, r)
 
     def break_tile(self, c, r):
+        self.rec["breaks"].append([len(self.rec["frames"]), c, r])
         self.grid[r][c] = EMPTY
         img = self.chunks.get((c // CHUNK, r // CHUNK))
         if img is not None:
@@ -3468,13 +3875,14 @@ class Battle:
         foes = [e for e in self.tanks if e.team != t.team and e.alive and self.sees(t.team, e)]
         target = self.pick_target(t, foes)
         if target and target is not t.target:
-            t.react = random.uniform(0.35, 0.9)  # человек не стреляет мгновенно
+            t.react = random.uniform(0.35, 0.9) * (1.6 - t.mind)  # человек не стреляет мгновенно
         t.target = target
         t.cover = None
         kind = t.spec["kind"]
         if target:
             t.goal = (target.x, target.y)
-            if t.cool > 1.8 or t.hp < t.maxhp * 0.3:
+            retreat, hide, _ = TEMPERS[t.temper]
+            if t.cool > hide or t.hp < t.maxhp * retreat:
                 t.cover = self.cover_spot(t, target)
                 if t.cover:
                     t.goal = t.cover
@@ -3592,10 +4000,11 @@ class Battle:
             a = t.angle + math.pi + 0.5
             dx, dy, follow = math.cos(a), math.sin(a), False
         elif e and not t.cover and self.los(t, e):
-            keep = {"h": 270, "m": 340, "l": 430, "t": 520}[t.spec["kind"]]
+            retreat, _, bold = TEMPERS[t.temper]
+            keep = {"h": 270, "m": 340, "l": 430, "t": 520}[t.spec["kind"]] * bold
             ux, uy = (e.x - t.x) / (dist or 1), (e.y - t.y) / (dist or 1)
             follow = dist > keep + 90 and not t.fixed
-            if t.hp < t.maxhp * 0.3 and t.spec is not BOSS:
+            if t.hp < t.maxhp * retreat and t.spec is not BOSS:
                 dx, dy, follow = -ux, -uy, False
             elif t.fixed:
                 follow = dist > 620
@@ -3603,6 +4012,9 @@ class Battle:
                 dx, dy = -ux * 0.7, -uy * 0.7
             elif not follow and t.spec is not BOSS:  # не стоим столбом: чуть смещаемся вбок
                 dx, dy = -uy * t.strafe * 0.45, ux * t.strafe * 0.45
+                if t.mind > 0.45:  # выкатился, выстрелил, откатился на перезарядку
+                    step = -0.45 if t.cool > 0.8 else 0.3
+                    dx, dy = dx * 0.6 + ux * step, dy * 0.6 + uy * step
         if follow and t.path:
             px, py = t.path[0]
             d = math.hypot(px - t.x, py - t.y)
@@ -3612,6 +4024,12 @@ class Battle:
                 dx, dy = (px - t.x) / d, (py - t.y) / d
         if t.shelled > 0:
             t.shelled -= dt
+        if not e and not arty and t.spec is not BOSS:  # без врага перед глазами иногда осматривается
+            if t.pause <= 0 and t.temper != "rush" and random.random() < dt * 0.08:
+                t.pause = random.uniform(0.5, 1.8)
+            if t.pause > 0:
+                t.pause -= dt
+                dx = dy = 0.0
         if (dx or dy) and t.spec is not BOSS:  # не жмёмся друг к другу
             for o in self.tanks:
                 if o is not t and o.alive and o.team == t.team:
@@ -3625,16 +4043,34 @@ class Battle:
             self.arty_bot(t, dt)
         elif e:
             t.react -= dt
-            lead = dist / (900 * (1 + t.perk('shellspeed')))
+            t.memory = [e.x, e.y, 7.0]
+            t.error *= math.exp(-dt * t.mind)  # чем дольше целится, тем точнее
+            lead = dist / (900 * (1 + t.perk('shellspeed'))) * t.lead_k
             want = math.atan2(e.y + math.sin(e.angle) * e.v * lead - t.y,
                               e.x + math.cos(e.angle) * e.v * lead - t.x)
-            spread = (self.diff[1] if t.team else 0.09) * (1 + min(1.0, abs(e.v) / 200) * 0.6)
+            spread = (self.diff[1] if t.team else 0.09) * (1 + min(1.0, abs(e.v) / 200) * 0.6) * (1.6 - t.mind)
             self.aim_turret(t, want + t.error, t.tturn, dt)
             if t.react <= 0 and t.cool <= 0 and abs(angdiff(want + t.error, t.turret)) < 0.06 and self.los(t, e):
                 self.fire(t)
                 t.error = random.uniform(-spread, spread)
+                t.lead_k = random.uniform(0.5 + 0.5 * t.mind, 1.5 - 0.5 * t.mind)  # с упреждением ошибаются
         else:
-            self.aim_turret(t, t.angle, t.tturn * 0.5, dt)
+            self.look_around(t, dt)
+
+    def look_around(self, t, dt):
+        """без цели башня смотрит туда, откуда стреляли или где видели врага, иначе оглядывается"""
+        for name in ("alarm", "memory"):
+            spot = getattr(t, name)
+            if spot:
+                spot[2] -= dt
+                if spot[2] <= 0:
+                    setattr(t, name, None)
+        spot = t.alarm or t.memory
+        if spot:
+            self.aim_turret(t, math.atan2(spot[1] - t.y, spot[0] - t.x), t.tturn * (0.4 + 0.5 * t.mind), dt)
+        else:
+            t.scan += dt
+            self.aim_turret(t, t.angle + math.sin(t.scan * 0.9 + t.mind * 9) * 0.9, t.tturn * 0.4, dt)
 
     def sight(self, a, b):
         """(нет ли стены между танками, есть ли кусты на линии или под целью)"""
@@ -3811,6 +4247,8 @@ class Battle:
         self.new_quests, self.new_levels = add_progress(save, dict(
             battles=1, wins=win, damage=p.dealt, kills=p.kills, spotted=self.stats["spotted"],
             hits=self.stats["hits"], pens=self.stats["pens"], blocked=self.stats["blocked"], xp=xp))
+        row = save["tstats"].get(self.tid, [0, 0, 0, 0])
+        save["tstats"][self.tid] = [row[0] + 1, row[1] + int(win), row[2] + p.kills, row[3] + self.deaths]
         save["battles"] += 1
         save["damage"] += p.dealt
         save["spotted"] += self.stats["spotted"]
@@ -3831,6 +4269,7 @@ class Battle:
                 save["gold"] += coins // 10
                 self.new_awards.append("%s: +%d серебра и %d золота" % (title, coins * 4, coins // 10))
         store_save(save)
+        self.keep_replay()
         self.sound("win" if win else "lose")
 
     def update_marks(self):
@@ -3863,6 +4302,9 @@ class Battle:
         if self.result is not None:
             return
         self.time -= dt
+        self.rec_clock += dt
+        if self.rec_clock >= REPLAY_STEP:
+            self.record()
         self.kit_cool -= dt
         self.med_cool -= dt
         self.extra_cool -= dt
@@ -4305,6 +4747,134 @@ class Battle:
         if any(crew):
             img = g.status_panel(CREWMEN, crew, 44, 38)
             surf.blit(img, (W // 2 - img.get_width() // 2, H - 126))
+
+
+class Replay:
+    """просмотр записанного боя: пауза, перемотка, скорость, камера на любом танке"""
+    chunk = Battle.chunk
+    draw_ground = Battle.draw_ground
+
+    def __init__(self, game, data):
+        self.game, self.data = game, data
+        self.theme = MAPS[data["map"]]
+        self.bush = make_bush(self.theme)
+        self.frames = data["frames"]
+        self.length = (len(self.frames) - 1) * REPLAY_STEP
+        self.t, self.speed, self.paused, self.follow = 0.0, 1, False, 0
+        self.cam = None
+        self.reset_map()
+
+    def reset_map(self):
+        self.grid = [list(row) for row in self.data["grid"]]
+        self.chunks, self.broken = {}, 0
+
+    def sync_map(self, frame):
+        """разбитые к этому моменту ящики; после перемотки назад карта строится заново"""
+        breaks = self.data["breaks"]
+        if self.broken and breaks[self.broken - 1][0] > frame:
+            self.reset_map()
+        while self.broken < len(breaks) and breaks[self.broken][0] <= frame:
+            _, c, r = breaks[self.broken]
+            self.grid[r][c] = EMPTY
+            self.chunks.pop((c // CHUNK, r // CHUNK), None)
+            self.broken += 1
+
+    def tanks_at(self, frame, part):
+        now = self.frames[frame][0]
+        after = {q[0]: q for q in self.frames[min(frame + 1, len(self.frames) - 1)][0]}
+        for q in now:
+            i, x, y, a, tu, hp, fire = q
+            n = after.get(i)
+            if n and abs(n[1] - x) < 200 and abs(n[2] - y) < 200:
+                x += (n[1] - x) * part
+                y += (n[2] - y) * part
+                a += ((n[3] - a + 180) % 360 - 180) * part
+                tu += ((n[4] - tu + 180) % 360 - 180) * part
+            yield i, x, y, math.radians(a), math.radians(tu), hp, fire
+
+    def run(self, dt):
+        g, s = self.game, self.game.canvas
+        if not self.paused:
+            self.t = min(self.length, self.t + dt * self.speed)
+        frame = min(int(self.t / REPLAY_STEP), len(self.frames) - 1)
+        part = self.t / REPLAY_STEP - frame
+        self.sync_map(frame)
+        meta = self.data["tanks"]
+        live = list(self.tanks_at(frame, part))
+        focus = next((q for q in live if q[0] == self.follow), None)
+        if focus:
+            self.cam = (focus[1], focus[2])
+        elif self.cam is None:
+            self.cam = (live[0][1], live[0][2]) if live else CENTER
+        ox = clamp(int(self.cam[0]) - W // 2, 0, WW - W)
+        oy = clamp(int(self.cam[1]) - H // 2, 0, WH - H)
+        self.draw_ground(s, ox, oy)
+        for i, x, y, a, tu, hp, fire in live:
+            tid, color, name, team, maxhp, marks = meta[i]
+            if not (-90 < x - ox < W + 90 and -90 < y - oy < H + 90):
+                continue
+            cls = BY_ID.get(tid, len(CLASSES))
+            for idx, ang in ((0, a), (1, tu)):
+                img, dx, dy = g.sprite(cls, tuple(color), idx, ang, marks)
+                s.blit(img, (int(x - ox) + dx, int(y - oy) + dy))
+            if fire:
+                for k in range(3):
+                    spot = (int(x - ox) + random.randint(-12, 12), int(y - oy) + random.randint(-16, 8))
+                    pygame.draw.circle(s, random.choice(((255, 120, 30), (255, 190, 60))), spot, random.randint(3, 7))
+        for r in range(max(0, oy // TILE), min(ROWS, (oy + H) // TILE + 2)):
+            for c in range(max(0, ox // TILE), min(COLS, (ox + W) // TILE + 2)):
+                if self.grid[r][c] == BUSH:
+                    s.blit(self.bush, (c * TILE - 8 - ox, r * TILE - 8 - oy))
+        for x, y, vx, vy, kind in self.frames[frame][1]:
+            x, y = x + vx * part * REPLAY_STEP - ox, y + vy * part * REPLAY_STEP - oy
+            pygame.draw.line(s, (255, 190, 80), (x - vx * 0.025, y - vy * 0.025), (x, y), 4)
+            pygame.draw.circle(s, AMMO[kind][1], (int(x), int(y)), 4)
+        for at, x, y, n, color in self.data["events"]:  # взрывы и вспышки
+            age = self.t - at * REPLAY_STEP
+            if 0 <= age < 0.5:
+                for k in range(min(n, 24)):
+                    a = k * 2.4
+                    far = (20 + k * 3) * age * 2
+                    size = max(1, int(9 * (1 - age * 2)))
+                    s.fill(color, (int(x + math.cos(a) * far - ox), int(y + math.sin(a) * far - oy), size, size))
+        for i, x, y, a, tu, hp, fire in live:
+            tid, color, name, team, maxhp, marks = meta[i]
+            px, py = int(x - ox), int(y - oy) - 46
+            if -40 < px < W + 40 and 0 < py < H:
+                s.fill((20, 20, 20), (px - 31, py - 1, 62, 8))
+                col = (240, 214, 90) if i == 0 else (100, 210, 130) if team == 0 else (230, 90, 70)
+                s.fill(col, (px - 30, py, int(60 * min(1, hp / maxhp)), 6))
+                g.text(s, name, 18, (px, py - 9), col, raw=i != 0)
+        self.controls(s, meta, live)
+
+    def controls(self, s, meta, live):
+        g = self.game
+        clock = lambda v: "%d:%02d" % (v // 60, v % 60)
+        g.text(s, "%s / %s" % (clock(int(self.t)), clock(int(self.length))), 34, (W / 2, 24))
+        if g.button((14, 12, 140, 48), "< Назад", 30):
+            g.back()
+            return
+        if g.button((W - 226, 12, 212, 48), "Другой танк", 26) and live:
+            ids = [q[0] for q in live]
+            self.follow = next((i for i in ids if i > self.follow), ids[0])
+        g.text(s, meta[self.follow][2], 24, (W - 120, 76), raw=self.follow != 0)
+        bar = pygame.Rect(40, H - 92, W - 80, 14)
+        pygame.draw.rect(s, (30, 34, 30), bar, border_radius=7)
+        pygame.draw.rect(s, (240, 214, 90), (bar.x, bar.y, max(8, int(bar.w * self.t / max(0.1, self.length))), 14),
+                         border_radius=7)
+        for f in list(g.fingers.values()):  # перемотка пальцем по полосе
+            if bar.inflate(20, 36).collidepoint(f["start"]):
+                self.t = self.length * clamp((f["pos"][0] - bar.x) / bar.w, 0, 1)
+        if g.button((250, H - 66, 100, 52), "-10 с", 28):
+            self.t = max(0.0, self.t - 10)
+        if g.button((360, H - 66, 140, 52), "Пуск" if self.paused else "Пауза", 28):
+            self.paused = not self.paused
+            if not self.paused and self.t >= self.length:
+                self.t = 0.0
+        if g.button((510, H - 66, 100, 52), "+10 с", 28):
+            self.t = min(self.length, self.t + 10)
+        if g.button((620, H - 66, 90, 52), "x%d" % self.speed, 30):
+            self.speed = {1: 2, 2: 4, 4: 1}[self.speed]
 
 
 # ---------------------------------------------------------------- игра и интерфейс
@@ -4822,6 +5392,63 @@ TRANSLATIONS = """
 Схема~Layout~Схема~Aufbau~Schéma~Esquema~Esquema~Schemat
 перед~front~перед~vorne~avant~frente~frente~przód
 Попал по месту — можешь повредить~Hit the spot to damage it~Влучиш у місце — можеш пошкодити~Triff die Stelle, um sie zu beschädigen~Touchez l'endroit pour l'endommager~Acierta el sitio para dañarlo~Acerte o local para danificar~Traf w miejsce, by uszkodzić
+Лесной~Woodland~Лісовий~Waldtarn~Forêt~Bosque~Floresta~Leśny
+Пустынные пятна~Desert blotches~Пустельні плями~Wüstenflecken~Taches désert~Manchas desierto~Manchas do deserto~Pustynne plamy
+Городской~Urban~Міський~Stadttarn~Urbain~Urbano~Urbano~Miejski
+Зимние пятна~Winter blotches~Зимові плями~Winterflecken~Taches d'hiver~Manchas de invierno~Manchas de inverno~Zimowe plamy
+Тигр~Tiger~Тигр~Tiger~Tigre~Tigre~Tigre~Tygrys
+Цифра лес~Digital forest~Піксель ліс~Digital Wald~Pixel forêt~Pixel bosque~Pixel floresta~Piksel las
+Цифра море~Digital sea~Піксель море~Digital Meer~Pixel mer~Pixel mar~Pixel mar~Piksel morze
+Осколки~Splinter~Уламки~Splittertarn~Éclats~Astillas~Estilhaços~Odłamki
+Лава~Lava~Лава~Lava~Lave~Lava~Lava~Lawa
+Неон~Neon~Неон~Neon~Néon~Neón~Neon~Neon
+Дракон~Dragon~Дракон~Drache~Dragon~Dragón~Dragão~Smok
+Орёл~Eagle~Орел~Adler~Aigle~Águila~Águia~Orzeł
+Панда~Panda~Панда~Panda~Panda~Panda~Panda~Panda
+Акула~Shark~Акула~Hai~Requin~Tiburón~Tubarão~Rekin
+Робот~Robot~Робот~Roboter~Robot~Robot~Robô~Robot
+Каска~Helmet~Каска~Helm~Casque~Casco~Capacete~Hełm
+Якорь~Anchor~Якір~Anker~Ancre~Ancla~Âncora~Kotwica
+Клинки~Blades~Клинки~Klingen~Lames~Espadas~Lâminas~Ostrza
+Медаль~Medal~Медаль~Medaille~Médaille~Medalla~Medalha~Medal
+Клевер~Clover~Конюшина~Klee~Trèfle~Trébol~Trevo~Koniczyna
+Солнце~Sun~Сонце~Sonne~Soleil~Sol~Sol~Słońce
+Луна~Moon~Місяць~Mond~Lune~Luna~Lua~Księżyc
+Ниндзя~Ninja~Ніндзя~Ninja~Ninja~Ninja~Ninja~Ninja
+Пришелец~Alien~Прибулець~Alien~Extraterrestre~Alienígena~Alienígena~Kosmita
+Планета~Planet~Планета~Planet~Planète~Planeta~Planeta~Planeta
+Дождь~Rain~Дощ~Regen~Pluie~Lluvia~Chuva~Deszcz
+Светлячки~Fireflies~Світлячки~Glühwürmchen~Lucioles~Luciérnagas~Vaga-lumes~Świetliki
+Осень~Autumn~Осінь~Herbst~Automne~Otoño~Outono~Jesień
+Гроза~Storm~Гроза~Gewitter~Orage~Tormenta~Tempestade~Burza
+Город~City~Місто~Stadt~Ville~Ciudad~Cidade~Miasto
+Море~Sea~Море~Meer~Mer~Mar~Mar~Morze
+Вулкан~Volcano~Вулкан~Vulkan~Volcan~Volcán~Vulcão~Wulkan
+Сакура~Sakura~Сакура~Sakura~Sakura~Sakura~Sakura~Sakura
+Рассвет~Sunrise~Світанок~Sonnenaufgang~Aube~Amanecer~Amanhecer~Świt
+Марс~Mars~Марс~Mars~Mars~Marte~Marte~Mars
+Профиль~Profile~Профіль~Profil~Profil~Perfil~Perfil~Profil
+Танки~Tanks~Танки~Panzer~Chars~Tanques~Tanques~Czołgi
+Реплеи~Replays~Реплеї~Replays~Replays~Repeticiones~Replays~Powtórki
+По уровню~By tier~За рівнем~Nach Stufe~Par rang~Por nivel~Por nível~Wg poziomu
+По типу~By type~За типом~Nach Typ~Par type~Por tipo~Por tipo~Wg typu
+Танк~Tank~Танк~Panzer~Char~Tanque~Tanque~Czołg
+Уровень~Tier~Рівень~Stufe~Rang~Nivel~Nível~Poziom
+Тип~Type~Тип~Typ~Type~Tipo~Tipo~Typ
+Убийства~Kills~Вбивства~Abschüsse~Destructions~Bajas~Abates~Zabicia
+Смерти~Deaths~Смерті~Tode~Morts~Muertes~Mortes~Śmierci
+Последние 10~Last 10~Останні 10~Letzte 10~10 derniers~Últimas 10~Últimas 10~Ostatnie 10
+Избранные~Favourites~Обрані~Favoriten~Favoris~Favoritos~Favoritos~Ulubione
+Пока нет боёв. Сыграйте, и бой появится здесь~No battles yet. Play one and it appears here~Боїв ще немає. Зіграйте, і бій з'явиться тут~Noch keine Gefechte. Spiele eins, dann erscheint es hier~Aucune bataille. Jouez-en une et elle apparaîtra ici~Aún no hay batallas. Juega una y aparecerá aquí~Ainda não há batalhas. Jogue uma e ela aparece aqui~Brak bitew. Zagraj, a pojawi się tutaj
+Нажмите на звезду возле боя, чтобы сохранить его~Tap the star next to a battle to keep it~Натисніть на зірку біля бою, щоб зберегти його~Tippe auf den Stern, um ein Gefecht zu behalten~Touchez l'étoile pour garder une bataille~Toca la estrella para guardar una batalla~Toque na estrela para guardar uma batalha~Dotknij gwiazdki, aby zachować bitwę
+урон %d, убийств %d~damage %d, kills %d~шкода %d, вбивств %d~Schaden %d, Abschüsse %d~dégâts %d, détruits %d~daño %d, bajas %d~dano %d, abates %d~obrażenia %d, zabicia %d
+Смотреть~Watch~Дивитися~Ansehen~Regarder~Ver~Assistir~Oglądaj
+Не получилось открыть реплей~Could not open the replay~Не вдалося відкрити реплей~Replay ließ sich nicht öffnen~Impossible d'ouvrir le replay~No se pudo abrir la repetición~Não foi possível abrir o replay~Nie udało się otworzyć powtórki
+Другой танк~Next tank~Інший танк~Nächster Panzer~Autre char~Otro tanque~Outro tanque~Inny czołg
+-10 с~-10 s~-10 с~-10 s~-10 s~-10 s~-10 s~-10 s
++10 с~+10 s~+10 с~+10 s~+10 s~+10 s~+10 s~+10 s
+Пуск~Play~Пуск~Start~Lecture~Reproducir~Tocar~Start
+Пауза~Pause~Пауза~Pause~Pause~Pausa~Pausa~Pauza
 Продать~Sell~Продати~Verkaufen~Vendre~Vender~Vender~Sprzedaj
 Точно?~Sure?~Точно?~Sicher?~Sûr ?~¿Seguro?~Certeza?~Na pewno?
 Защита борта, %~Side armor, %~Захист борту, %~Seitenschutz, %~Blindage latéral, %~Blindaje lateral, %~Blindagem lateral, %~Pancerz bok, %
@@ -5065,6 +5692,12 @@ class Game:
     def __init__(self):
         self.selling = None  # танк, продажу которого нужно подтвердить
         self.scheme = False  # в ангаре вместо характеристик показана компоновка
+        self.ptab, self.rtab, self.tsort, self.page = "main", "recent", "tier", 0
+        self.replay, self.dt = None, 0.03
+        self.table_back = pygame.Surface((920, 376), pygame.SRCALPHA)
+        self.table_back.fill((14, 18, 14, 205))
+        self.row_back = pygame.Surface((920, 70), pygame.SRCALPHA)
+        self.row_back.fill((14, 18, 14, 205))
         try:
             pygame.mixer.pre_init(Audio.RATE, -16, 1, 1024)
         except pygame.error:
@@ -5411,6 +6044,9 @@ class Game:
             self.go(self.form["back"])
         elif self.state == "lang":
             self.go(self.lang_back)
+        elif self.state == "replay":
+            self.replay = None
+            self.go("profile")
         elif self.state in ("menu", "login"):
             self.running = False
         else:
@@ -5512,7 +6148,7 @@ class Game:
 
     def my_color(self, cls):
         camo = self.save["camo"]
-        return NATIONS[CLASSES[cls]["nation"]][1] if camo == 0 else CAMOS[camo][2]
+        return NATIONS[CLASSES[cls]["nation"]][1] if camo == 0 else camo_color(camo)
 
     def big_tank(self, cls, pos, zoom):
         hull, tur = self.base_sprite(cls, self.my_color(cls), self.save["marks"].get(CLASSES[cls]["id"], 0))
@@ -6310,14 +6946,27 @@ class Game:
 
     def tab_camo(self, spec, have):
         s, save = self.canvas, self.save
+        cls = BY_ID[spec["id"]]
         for n, (name, price, color) in enumerate(CAMOS):
-            x, y = 96 + n % 2 * 228, 134 + n // 2 * 100
+            r = pygame.Rect(12 + n % 4 * 158, 96 + n // 4 * 93, 152, 88)
             owned = save["camos"][n]
             price *= 4
-            pressed = self.button((x, y, 222, 86), name, 30, save["camo"] == n,
-                                  owned or save["silver"] >= price, sub="есть" if owned else "%d серебра" % price)
-            s.fill(NATIONS[spec["nation"]][1] if n == 0 else color, (x + 10, y + 10, 16, 66))
-            if pressed:
+            can = owned or save["silver"] >= price
+            chosen = save["camo"] == n
+            pygame.draw.rect(s, (96, 82, 46) if chosen else (60, 76, 58) if can else (48, 52, 46), r, border_radius=10)
+            pygame.draw.rect(s, (255, 222, 70) if chosen else (130, 140, 116), r, 3 if chosen else 1, border_radius=10)
+            hull, tur = self.base_sprite(cls, camo_color(n) if n else NATIONS[spec["nation"]][1])
+            both = hull.copy()
+            both.blit(tur, (0, 0))
+            both = both.subsurface(both.get_bounding_rect())
+            zoom = min(120 / both.get_width(), 46 / both.get_height())
+            art = pygame.transform.rotozoom(both, 0, zoom)
+            s.blit(art, art.get_rect(center=(r.centerx, r.y + 27)))
+            self.text(s, name, 20, (r.centerx, r.y + 60), maxw=146)
+            self.text(s, "выбрано" if chosen else "есть" if owned else "%d серебра" % price, 18,
+                      (r.centerx, r.y + 77), (240, 214, 90) if chosen else (200, 206, 186))
+            if can and any(r.collidepoint(q) for q in self.clicked):
+                self.clicked = []
                 if not owned:
                     save["silver"] -= price
                     save["camos"][n] = True
@@ -6465,7 +7114,15 @@ class Game:
         s, save = self.canvas, self.save
         s.blit(self.picture("bgs", save["bg"]), (0, 0))
         s.blit(self.profile_veil, (0, 0))
-        self.header_back("ПРОФИЛЬ")
+        self.profile_tabs()
+        if self.state != "profile":
+            return
+        if self.ptab == "tanks":
+            self.profile_tanks()
+            return
+        if self.ptab == "replays":
+            self.profile_replays()
+            return
         s.blit(self.picture("avatars", save["avatar"], 140), (44, 76))
         level = int(math.sqrt(save["xp"] / 500)) + 1
         acc = self.accounts.data["accounts"][self.accounts.current]
@@ -6498,30 +7155,46 @@ class Game:
         self.text(s, "Танков в ангаре: %d из %d.  Всего уничтожено: %d" % (len(save["garage"]), len(CLASSES), save["kills"]),
                   22, (W / 2, 500), (215, 220, 225))
 
+    def pager(self, y, pages):
+        """листание страниц"""
+        self.page = max(0, min(self.page, pages - 1))
+        if pages < 2:
+            return
+        if self.button((330, y, 90, 38), "<", 34, enabled=self.page > 0):
+            self.page -= 1
+        self.text(self.canvas, "%d / %d" % (self.page + 1, pages), 28, (W / 2, y + 19))
+        if self.button((540, y, 90, 38), ">", 34, enabled=self.page < pages - 1):
+            self.page += 1
+
     def looks(self):
         """выбор аватарки или фона"""
         s, save, kind = self.canvas, self.save, self.pick
         s.fill((34, 40, 34))
         avatars = kind == "avatars"
         if self.button((14, 12, 140, 48), "< Назад", 30):
+            self.page = 0
             self.go("profile")
             return
         self.text(s, "АВАТАРКИ" if avatars else "ФОНЫ ПРОФИЛЯ", 48, (W / 2, 36), (240, 214, 90))
         names = AVATARS if avatars else BACKDROPS
-        for n, item in enumerate(names):
+        per = 16 if avatars else 10
+        first = self.page * per
+        for n, item in list(enumerate(names))[first:first + per]:
+            i = n - first
             if avatars:
-                r = pygame.Rect(28 + n % 8 * 114, 90 + n // 8 * 170, 106, 150)
+                r = pygame.Rect(28 + i % 8 * 114, 90 + i // 8 * 170, 106, 150)
             else:
-                r = pygame.Rect(20 + n % 5 * 186, 96 + n // 5 * 172, 178, 150)
+                r = pygame.Rect(20 + i % 5 * 186, 96 + i // 5 * 172, 178, 150)
             owned = has_look(save, kind, n)
             current = save["avatar" if avatars else "bg"] == n
             pygame.draw.rect(s, (60, 76, 58), r, border_radius=10)
             img = self.picture(kind, n, 96 if avatars else 166)
             s.blit(img, (r.centerx - img.get_width() // 2, r.y + 6))
             if not owned:
-                s.blit(self.disc(30, (10, 10, 10), 190), (r.centerx - 30, r.y + 22))
-                self.text(s, "закрыто", 19, (r.centerx, r.y + 52))
-            self.text(s, item[0], 21, (r.centerx, r.bottom - 32))
+                s.blit(self.disc(22, (10, 10, 10), 170), (r.right - 46, r.y + 4))
+                pygame.draw.rect(s, (240, 214, 90), (r.right - 32, r.y + 24, 18, 14), border_radius=3)
+                pygame.draw.circle(s, (240, 214, 90), (r.right - 23, r.y + 24), 7, 3)
+            self.text(s, item[0], 21, (r.centerx, r.bottom - 32), maxw=r.w - 6)
             self.text(s, "выбрано" if current else "нажмите" if owned else "из сундука", 19,
                       (r.centerx, r.bottom - 13), (240, 214, 90) if current else (180, 190, 170))
             pygame.draw.rect(s, (255, 222, 70) if current else (120, 130, 110), r, 3 if current else 1, border_radius=10)
@@ -6530,7 +7203,105 @@ class Game:
                 self.clicked = []
                 store_save()
                 self.audio.play("fix")
-        self.text(s, "Новые выпадают из сундуков за задания и батл пасс", 24, (W / 2, 480), (180, 190, 170))
+        self.pager(440, (len(names) + per - 1) // per)
+        self.text(s, "Новые выпадают из сундуков за задания и батл пасс", 24, (W / 2, 505), (180, 190, 170))
+
+    # -- профиль: танки и реплеи
+    def profile_tabs(self):
+        if self.button((14, 12, 140, 48), "< Назад", 30):
+            self.back()
+            return
+        for n, (key, name) in enumerate((("main", "Профиль"), ("tanks", "Танки"), ("replays", "Реплеи"))):
+            if self.button((230 + n * 172, 12, 164, 48), name, 30, self.ptab == key):
+                self.ptab, self.page = key, 0
+
+    def profile_tanks(self):
+        s, save = self.canvas, self.save
+        for n, (key, name) in enumerate((("tier", "По уровню"), ("kind", "По типу"))):
+            if self.button((300 + n * 184, 68, 176, 38), name, 24, self.tsort == key):
+                self.tsort, self.page = key, 0
+        kinds = ("ЛТ", "КТ", "СТ", "ТТ", "ПТ", "Арта")
+
+        def order(tid):
+            c = CLASSES[BY_ID[tid]]
+            tier, kind = -c["tier"], kinds.index(c["short"])
+            return (tier, kind, c["name"]) if self.tsort == "tier" else (kind, tier, c["name"])
+        tanks = sorted(save["garage"], key=order)
+        columns = ((150, "Танк"), (400, "Уровень"), (490, "Тип"), (580, "Бои"), (680, "Победы"), (780, "Убийства"),
+                   (880, "Смерти"))
+        s.blit(self.table_back, (20, 112))
+        for x, name in columns:
+            self.text(s, name, 22, (x, 128), (240, 214, 90), "midleft" if x == 150 else "center")
+        per = 6
+        self.pager(496, (len(tanks) + per - 1) // per)
+        for i, tid in enumerate(tanks[self.page * per:self.page * per + per]):
+            c, y = CLASSES[BY_ID[tid]], 172 + i * 54
+            s.fill((74, 82, 70), (30, y - 27, 900, 1))
+            hull, tur = self.base_sprite(BY_ID[tid], self.my_color(BY_ID[tid]), save["marks"].get(tid, 0))
+            both = hull.copy()
+            both.blit(tur, (0, 0))
+            both = both.subsurface(both.get_bounding_rect())
+            art = pygame.transform.rotozoom(both, 0, min(96 / both.get_width(), 46 / both.get_height()))
+            s.blit(art, art.get_rect(center=(86, y)))
+            battles, wins, kills, deaths = save["tstats"].get(tid, (0, 0, 0, 0))
+            self.text(s, c["name"], 28, (150, y), anchor="midleft", maxw=210)
+            for x, value in ((400, ROMAN[c["tier"]]), (490, c["short"]), (580, str(battles)),
+                             (680, "%d%%" % round(100 * wins / battles) if battles else "-"), (780, str(kills)),
+                             (880, str(deaths))):
+                self.text(s, value, 28, (x, y))
+
+    def star(self, x, y, r, on):
+        pts = [(x + math.sin(i * math.pi / 5) * (r if i % 2 == 0 else r * 0.45),
+                y - math.cos(i * math.pi / 5) * (r if i % 2 == 0 else r * 0.45)) for i in range(10)]
+        if on:
+            pygame.draw.polygon(self.canvas, (255, 214, 60), pts)
+        pygame.draw.polygon(self.canvas, (255, 226, 120) if on else (170, 176, 160), pts, 2)
+
+    def profile_replays(self):
+        s, owner = self.canvas, self.accounts.current
+        for n, (key, name) in enumerate((("recent", "Последние 10"), ("fav", "Избранные"))):
+            if self.button((270 + n * 214, 68, 206, 38), name, 24, self.rtab == key):
+                self.rtab, self.page = key, 0
+        index = replay_index(owner)
+        items = index[:REPLAY_KEEP] if self.rtab == "recent" else [e for e in index if e["fav"]]
+        per = 5
+        self.pager(494, (len(items) + per - 1) // per)
+        if not items:
+            self.text(s, "Пока нет боёв. Сыграйте, и бой появится здесь" if self.rtab == "recent"
+                      else "Нажмите на звезду возле боя, чтобы сохранить его", 26, (W / 2, 260), maxw=900)
+        words = {"win": ("победа", (140, 230, 140)), "loss": ("поражение", (240, 130, 110)),
+                 "draw": ("ничья", (200, 210, 220))}
+        for i, e in enumerate(items[self.page * per:self.page * per + per]):
+            y = 116 + i * 74
+            s.blit(self.row_back, (20, y))
+            box = pygame.Rect(28, y + 6, 58, 58)
+            self.star(box.centerx, box.centery, 24, e["fav"])
+            if any(box.collidepoint(q) for q in self.clicked):
+                self.clicked = []
+                replay_star(owner, e["id"])
+                self.audio.play("fix")
+            mode = dict((m[0], m[1]) for m in MODES)[e["mode"]]
+            self.text(s, mode, 26, (100, y + 20), (240, 214, 90), "midleft", maxw=200)
+            self.text(s, e["when"], 20, (100, y + 48), (190, 198, 180), "midleft", maxw=200)
+            self.text(s, e["tank"], 26, (320, y + 20), anchor="midleft", maxw=200)
+            self.text(s, e["map"], 20, (320, y + 48), (190, 198, 180), "midleft", maxw=200)
+            self.text(s, words[e["result"]][0], 26, (600, y + 20), words[e["result"]][1])
+            self.text(s, "урон %d, убийств %d" % (e["dealt"], e["kills"]), 20, (620, y + 48), (210, 214, 200))
+            if self.button((780, y + 10, 150, 50), "Смотреть", 28):
+                self.open_replay(e["id"])
+                return
+
+    def open_replay(self, rid):
+        data = replay_load(self.accounts.current, rid)
+        if not data:
+            self.notice = ["Не получилось открыть реплей", 4.0]
+            return
+        self.rot_cache.clear()
+        self.replay = Replay(self, data)
+        self.go("replay")
+
+    def replay_screen(self):
+        self.replay.run(self.dt)
 
     def account(self):
         s = self.canvas
@@ -6759,7 +7530,11 @@ class Game:
                 tier = 0 if t.spec is BOSS else t.spec["tier"]
                 self.text(s, ROMAN[tier] if tier else "!", 28, (left + 134, mid), (240, 214, 90))
                 name = t.spec["name"] if tier else "КОЛОСС"
-                self.text(s, name, 28, (left + 168, mid), anchor="midleft", maxw=170)
+                if tier and not t.player:
+                    self.text(s, t.name, 24, (left + 168, mid - 12), anchor="midleft", maxw=170, raw=True)
+                    self.text(s, name, 19, (left + 168, mid + 13), (190, 198, 180), "midleft", maxw=170)
+                else:
+                    self.text(s, name, 28, (left + 168, mid), anchor="midleft", maxw=170)
                 self.text(s, "Вы" if t.player else t.spec["short"], 24, (left + 424, mid),
                           (240, 214, 90) if t.player else (180, 190, 176), "midright", maxw=80)
 
@@ -6916,6 +7691,8 @@ class Game:
                 self.save["silver"] += rec["silver"]
                 self.save["tank_xp"][tid] = self.save["tank_xp"].get(tid, 0) + rec["xp"]
                 self.save["battles"] += 1
+                row = self.save["tstats"].get(tid, [0, 0, 0, 0])
+                self.save["tstats"][tid] = [row[0] + 1] + row[1:]
                 if tid in BY_ID:
                     self.notice = ["%s вернулся из боя: +%d серебра, +%d опыта"
                                    % (CLASSES[BY_ID[tid]]["name"], rec["silver"], rec["xp"]), 8.0]
@@ -6974,6 +7751,7 @@ class Game:
         self.times[i] += (seconds * 1000 - self.times[i]) * 0.05
 
     def frame(self, dt):
+        self.dt = min(dt, 0.1)
         self.events()
         self.anim += dt
         self.run_away(dt)
@@ -6983,7 +7761,7 @@ class Game:
         else:
             began = time.perf_counter()
             {"shop": self.shop, "quests": self.quests_menu, "pass": self.pass_menu, "login": self.login, "lang": self.lang, "form": self.draw_form, "profile": self.profile,
-             "looks": self.looks, "account": self.account,
+             "looks": self.looks, "account": self.account, "replay": self.replay_screen,
              "menu": self.menu, "play": self.play_menu, 
              "hangar": self.hangar, "tree": self.tree, "awards": self.awards_menu, "settings": self.settings_menu}[self.state]()
             self.smooth(0, 0.0)
