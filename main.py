@@ -4676,6 +4676,8 @@ TRANSLATIONS = """
 Броня кормы, мм~Rear armor, mm~Броня корми, мм~Heckpanzer, mm~Blindage arrière, mm~Blindaje trasero, mm~Blindagem traseira, mm~Pancerz tył, mm
 Пробитие, мм~Penetration, mm~Пробиття, мм~Durchschlag, mm~Pénétration, mm~Penetración, mm~Penetração, mm~Przebicie, mm
 таран~ramming~таран~Rammen~bélier~embestida~abalroamento~taranowanie
++%d зол.~+%d gold~+%d зол.~+%d Gold~+%d or~+%d oro~+%d ouro~+%d zł.
++%d сер.~+%d silver~+%d срібла~+%d Silber~+%d argent~+%d plata~+%d prata~+%d sr.
 Продать~Sell~Продати~Verkaufen~Vendre~Vender~Vender~Sprzedaj
 Точно?~Sure?~Точно?~Sicher?~Sûr ?~¿Seguro?~Certeza?~Na pewno?
 Защита борта, %~Side armor, %~Захист борту, %~Seitenschutz, %~Blindage latéral, %~Blindaje lateral, %~Blindagem lateral, %~Pancerz bok, %
@@ -5847,7 +5849,7 @@ class Game:
             if price:
                 ask = self.selling == tid
                 if self.button((850, 478, 102, 56), "Точно?" if ask else "Продать", 24, ask,
-                               sub="+%d" % price if ask else None):
+                               sub=("+%d зол." if c["cat"] else "+%d сер.") % price if ask else None):
                     if ask:
                         self.sell_tank(tid)
                     else:
@@ -5878,11 +5880,14 @@ class Game:
                     self.audio.play("fix")
 
     def sell_price(self, tid):
-        """сколько серебра дадут за танк; 0 — продать нельзя"""
+        """сколько дадут за танк (золотом за премиум и коллекционный, иначе серебром); 0 — продать нельзя"""
         starters = {line[0][0][0] for line in LINES}
         if tid in starters or self.locked_tank(tid):
             return 0
-        return TIER_PRICE[CLASSES[BY_ID[tid]]["tier"]] // 2
+        c = CLASSES[BY_ID[tid]]
+        if c["cat"]:  # 75% полной цены
+            return (PREMIUM_GOLD if c["cat"] == "premium" else COLLECTOR_GOLD)[c["tier"]] * 3 // 4
+        return TIER_PRICE[c["tier"]] // 2
 
     def sell_tank(self, tid):
         save, price = self.save, self.sell_price(tid)
@@ -5890,7 +5895,7 @@ class Game:
         if not price or tid not in save["garage"]:
             return
         save["garage"].remove(tid)
-        save["silver"] += price
+        save["gold" if CLASSES[BY_ID[tid]]["cat"] else "silver"] += price
         if save["tank_id"] == tid:
             save["tank_id"] = "ms1"
         store_save()
