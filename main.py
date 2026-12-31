@@ -161,19 +161,19 @@ GEAR = {
     "full": ("Большой ремкомплект", "КОМБО", 600, 30, "ремонт, аптечка и огнетушитель сразу"),
     "rep": ("Ремкомплект", "РЕМ", 60, 45, "чинит один модуль"),
     "rep2": ("Набор механика", "РЕМ+", 200, 30, "чинит все модули"),
+    "tracks": ("Запасные траки", "ТРАК", 30, 30, "чинит только гусеницу"),
+    "motor": ("Набор водителя", "ХОД", 80, 30, "чинит двигатель и гусеницу"),
+    "gunkit": ("Оружейный набор", "ОРУД", 120, 30, "чинит орудие, башню и боеукладку"),
+    "heal": ("Сварочный набор", "СВАР", 500, 60, "возвращает 25% прочности"),
     "med": ("Аптечка", "АПТ", 60, 45, "лечит одного танкиста"),
     "med2": ("Большая аптечка", "АПТ+", 200, 30, "лечит весь экипаж"),
+    "salts": ("Нашатырь", "НАШ", 90, 30, "лечит командира и наводчика"),
     "ext": ("Огнетушитель", "ОГН", 40, 45, "тушит пожар"),
+    "foam": ("Пенный огнетушитель", "ПЕНА", 90, 45, "тушит и 15 секунд не даёт загореться"),
     "auto": ("Автоогнетушитель", "АВТО", 250, 30, "сам тушит пожар"),
     "boost": ("Форсаж", "ФОРС", 100, 45, "+35% скорости на 8 секунд"),
     "turbo": ("Турбонаддув", "ТУРБО", 220, 45, "+60% скорости на 6 секунд"),
     "adren": ("Адреналин", "АДР", 150, 45, "перезарядка быстрее на 30% на 8 секунд"),
-    "heal": ("Полевая починка", "ПОЧ", 500, 60, "возвращает 25% прочности"),
-    "smoke": ("Дымовая шашка", "ДЫМ", 120, 45, "дым скрывает вас на 5 секунд"),
-    "shield": ("Навесная броня", "ЩИТ", 300, 60, "гасит 65% урона 4 секунды"),
-    "flare": ("Сигнальная ракета", "СИГН", 200, 60, "показывает всех врагов на 5 секунд"),
-    "mine": ("Мина", "МИНА", 80, 30, "оставляет мину позади танка"),
-    "strike": ("Артудар", "УДАР", 450, 75, "удар по ближайшему врагу"),
     "ration": ("Доппаёк", "", 150, 0, "скорость, обзор и заряжание +6%"),
     "fuel": ("Хорошее топливо", "", 80, 0, "скорость +8%"),
     "binoc": ("Бинокль", "", 80, 0, "обзор +10%"),
@@ -3020,6 +3020,7 @@ class Tank:
         self.layout = module_layout(self.spec)
         self.mind, self.temper = 0.6, "calm"  # умение бота и его характер
         self.burning, self.burn_tick, self.burn_by, self.ext_cool = 0.0, 0.0, None, 0.0
+        self.fireproof = 0.0  # пенный огнетушитель
         self.rammed = {}  # когда с кем в последний раз сталкивались
         self.protect = 0.0  # защита сразу после возрождения
         self.fast, self.quick, self.keen = 1.0, 1.0, 1.0  # прибавки от снаряжения
@@ -3824,7 +3825,7 @@ class Battle:
 
     def ignite(self, t, src):
         """попадание в двигатель может поджечь танк"""
-        if not t.alive or t.spec is BOSS or t.burning > 0 or random.random() >= FIRE_CHANCE:
+        if not t.alive or t.spec is BOSS or t.burning > 0 or t.fireproof > 0 or random.random() >= FIRE_CHANCE:
             return
         t.burning, t.burn_tick, t.burn_by = FIRE_TIME, 1.0, src
         if t.player:
@@ -3858,6 +3859,9 @@ class Battle:
         if t.hp < 1:
             self.kill(t, src)
 
+    FIXES = {"full": PARTS + CREWMEN, "rep": PARTS, "rep2": PARTS, "tracks": ("tracks",), "motor": ("engine", "tracks"),
+             "gunkit": ("gun", "turret", "ammo"), "med": CREWMEN, "med2": CREWMEN, "salts": ("commander", "gunner")}
+
     def start_gear(self, save):
         """берёт с собой выбранное снаряжение; то, что действует весь бой, оплачивается сразу"""
         p = self.player
@@ -3887,25 +3891,19 @@ class Battle:
 
     def gear_need_damage(self, key):
         """подсветить кнопку зелёным, когда есть что чинить"""
-        return key in ("full", "rep", "rep2", "med", "med2") and self.gear_need(key)
+        return any(self.player.state[k] for k in self.FIXES.get(key, ()))
 
     def gear_need(self, key):
         """есть ли сейчас от предмета толк"""
         p = self.player
-        parts = any(p.state[k] for k in PARTS)
-        crew = any(p.state[k] for k in CREWMEN)
-        if key == "full":
-            return parts or crew or p.burning > 0
-        if key in ("rep", "rep2"):
-            return parts
-        if key in ("med", "med2"):
-            return crew
         if key in ("ext", "auto"):
             return p.burning > 0
+        if key == "full":
+            return self.gear_need_damage(key) or p.burning > 0
+        if key in self.FIXES:
+            return self.gear_need_damage(key)
         if key == "heal":
             return p.hp < p.maxhp
-        if key == "strike":
-            return self.nearest_foe(p, 800, need_los=False) is not None
         return True
 
     def use_gear(self, key):
@@ -3916,23 +3914,23 @@ class Battle:
         if not cool or self.gear_cool[key] > 0:
             return
         if not self.gear_need(key):
-            idle = {"rep": "Все модули целы", "rep2": "Все модули целы", "med": "Экипаж цел", "med2": "Экипаж цел",
-                    "ext": "Танк не горит", "auto": "Танк не горит", "strike": "Артудар: врага не видно"}
+            idle = {"rep": "Все модули целы", "rep2": "Все модули целы", "tracks": "Все модули целы",
+                    "motor": "Все модули целы", "gunkit": "Все модули целы", "med": "Экипаж цел",
+                    "med2": "Экипаж цел", "salts": "Экипаж цел", "ext": "Танк не горит", "auto": "Танк не горит"}
             self.say(idle.get(key, "Сейчас не нужно"), 1.2)
             return
         if not self.pay(key):
             self.say("Не хватает серебра", 1.5)
             return
         self.gear_cool[key] = float(cool)
+        keys = self.FIXES.get(key, ())
         if key in ("rep", "med"):  # простые чинят только самое тяжёлое повреждение
-            keys = PARTS if key == "rep" else CREWMEN
-            p.state[max(keys, key=lambda k: p.state[k])] = 0
-        if key in ("rep2", "full"):
-            p.state.update(dict.fromkeys(PARTS, 0))
-        if key in ("med2", "full"):
-            p.state.update(dict.fromkeys(CREWMEN, 0))
-        if key in ("ext", "auto", "full"):
+            keys = (max(keys, key=lambda k: p.state[k]),)
+        p.state.update(dict.fromkeys(keys, 0))
+        if key in ("ext", "auto", "full", "foam"):
             p.burning = 0.0
+        if key == "foam":
+            p.fireproof = 15.0
         if key in ("boost", "turbo", "adren"):
             self.boosts[key] = 6.0 if key == "turbo" else 8.0
             self.apply_boosts()
@@ -3942,25 +3940,6 @@ class Battle:
         elif key == "heal":
             p.hp = min(p.maxhp, p.hp + p.maxhp * 0.25)
             self.burst(p.x, p.y, 14, (120, 230, 140), 110, 0.6)
-        elif key == "smoke":
-            p.buff["smoke"] = 5.0
-            p.seen.clear()
-            self.smokes.append([p.x, p.y, 5.0])
-        elif key == "shield":
-            p.buff["shield"] = 4.0
-        elif key == "flare":
-            for t in self.tanks:
-                if t.alive and t.team != p.team:
-                    t.seen[p.team] = 5.0
-        elif key == "mine":
-            self.mines.append([p.x - math.cos(p.angle) * p.r * 1.6, p.y - math.sin(p.angle) * p.r * 1.6, 1.0, p])
-            del self.mines[:-12]
-        elif key == "strike":
-            e = self.nearest_foe(p, 800, need_los=False)
-            for i in range(5):
-                off = 0 if i == 0 else 90
-                self.strikes.append([e.x + random.uniform(-off, off), e.y + random.uniform(-off, off),
-                                     1.1 + i * 0.25, p])
         self.say(name + "!", 1.5)
         self.sound("fix")
 
@@ -3972,6 +3951,7 @@ class Battle:
         p.quick = 0.7 if "adren" in self.boosts else 1.0
 
     def update_gear(self, dt):
+        self.player.fireproof -= dt
         for key in self.gear_cool:
             self.gear_cool[key] -= dt
         for key in list(self.boosts):
@@ -5940,6 +5920,23 @@ TRANSLATIONS = """
 Сейчас не нужно~Not needed now~Зараз не потрібно~Gerade nicht nötig~Inutile pour l'instant~Ahora no hace falta~Não precisa agora~Teraz niepotrzebne
 Не хватает серебра~Not enough silver~Не вистачає срібла~Nicht genug Silber~Pas assez d'argent~No hay suficiente plata~Prata insuficiente~Za mało srebra
 Снаряжение: -%d серебра~Consumables: -%d silver~Спорядження: -%d срібла~Verbrauch: -%d Silber~Consommables : -%d argent~Consumibles: -%d plata~Consumíveis: -%d prata~Ekwipunek: -%d srebra
+ТРАК~TRACK~ТРАК~KETTE~CHEN.~ORUGA~LAGAR~GĄSIE
+ХОД~DRIVE~ХІД~ANTR.~ROUL.~TREN~TREM~NAPĘD
+ОРУД~GUN~ГАРМ~ROHR~CANON~CAÑÓN~CANHÃO~DZIAŁO
+СВАР~WELD~ЗВАР~SCHW.~SOUD.~SOLD.~SOLDA~SPAW
+НАШ~SALTS~НАШ~SALZ~SELS~SALES~SAIS~SOLE
+ПЕНА~FOAM~ПІНА~SCHAUM~MOUSSE~ESPUMA~ESPUMA~PIANA
+Запасные траки~Spare tracks~Запасні траки~Ersatzkettenglieder~Patins de rechange~Orugas de repuesto~Lagartas reserva~Zapasowe ogniwa
+Набор водителя~Driver's kit~Набір водія~Fahrerset~Kit du pilote~Kit del conductor~Kit do piloto~Zestaw kierowcy
+Оружейный набор~Gunsmith kit~Збройовий набір~Waffenmeisterset~Kit d'armurier~Kit de armero~Kit de armeiro~Zestaw rusznikarza
+Сварочный набор~Welding kit~Зварювальний набір~Schweißset~Kit de soudure~Kit de soldadura~Kit de solda~Zestaw spawalniczy
+Нашатырь~Smelling salts~Нашатир~Riechsalz~Sels d'ammoniaque~Sales de amoníaco~Sais de amônia~Sole trzeźwiące
+Пенный огнетушитель~Foam extinguisher~Пінний вогнегасник~Schaumlöscher~Extincteur à mousse~Extintor de espuma~Extintor de espuma~Gaśnica pianowa
+чинит только гусеницу~repairs only the track~лагодить лише гусеницю~repariert nur die Kette~répare seulement la chenille~repara solo la oruga~conserta só a lagarta~naprawia tylko gąsienicę
+чинит двигатель и гусеницу~repairs engine and track~лагодить двигун і гусеницю~repariert Motor und Kette~répare moteur et chenille~repara motor y oruga~conserta motor e lagarta~naprawia silnik i gąsienicę
+чинит орудие, башню и боеукладку~repairs gun, turret and ammo rack~лагодить гармату, башту й боєукладку~repariert Kanone, Turm und Munitionslager~répare canon, tourelle et râtelier~repara cañón, torreta y munición~conserta canhão, torre e munição~naprawia działo, wieżę i amunicję
+лечит командира и наводчика~heals commander and gunner~лікує командира й навідника~heilt Kommandant und Richtschütze~soigne le chef et le tireur~cura al comandante y al artillero~cura o comandante e o artilheiro~leczy dowódcę i celowniczego
+тушит и 15 секунд не даёт загореться~puts out fire and prevents it for 15 seconds~гасить і 15 секунд не дає загорітися~löscht und schützt 15 Sekunden~éteint et protège 15 secondes~apaga y protege 15 segundos~apaga e protege por 15 segundos~gasi i chroni przez 15 sekund
 Продать~Sell~Продати~Verkaufen~Vendre~Vender~Vender~Sprzedaj
 Точно?~Sure?~Точно?~Sicher?~Sûr ?~¿Seguro?~Certeza?~Na pewno?
 Защита борта, %~Side armor, %~Захист борту, %~Seitenschutz, %~Blindage latéral, %~Blindaje lateral, %~Blindagem lateral, %~Pancerz bok, %
@@ -8007,8 +8004,8 @@ class Game:
                 continue
             left = b.gear_cool[key]
             ready = left <= 0 and b.save["silver"] >= price
-            color = (220, 90, 40) if key in ("ext", "auto") and p.burning > 0 else \
-                (70, 150, 90) if key not in ("ext", "auto") and b.gear_need_damage(key) else (112, 100, 140)
+            color = (220, 90, 40) if key in ("ext", "auto", "foam") and p.burning > 0 else \
+                (70, 150, 90) if b.gear_need_damage(key) else (112, 100, 140)
             self.round_button(GEAR_AT[slot], 30, color, ready, 1 - left / cool, label,
                               None if left <= 0 else "%d" % math.ceil(left), size=17)
             slot += 1
