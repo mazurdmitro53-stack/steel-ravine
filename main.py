@@ -5299,13 +5299,13 @@ class Replay:
 
 
 # ---------------------------------------------------------------- игра и интерфейс
-FIRE_AT, AMMO_AT = (W - 72, H - 72), (W - 168, H - 44)
-SIGHT_AT, SKILL_AT = (W - 160, H - 134), (W - 246, H - 44)
-GEAR_AT = [(W - 38, H - 340), (W - 38, H - 276), (W - 38, H - 212)]  # снаряжение: столбиком у правого края
+FIRE_AT, AMMO_AT = (W - 82, H - 82), (W - 190, H - 52)
+SIGHT_AT, SKILL_AT = (W - 182, H - 154), (W - 286, H - 52)
+GEAR_AT = [(W - 46, H - 414), (W - 46, H - 330), (W - 46, H - 246)]  # снаряжение: столбиком у правого края
 STICK_AT, STICK_R = (118, H - 128), 70  # джойстик движения стоит на месте
 SIGHT_ZOOM = 0.5  # в прицеле арты поле видно вдвое шире
 ARTY_CLOSE = (8, H - 78, 112, 62)
-BUTTONS = [("fire", FIRE_AT, 60), ("ammo", AMMO_AT, 36), ("skill", SKILL_AT, 36), ("sight", SIGHT_AT, 36)]
+BUTTONS = [("fire", FIRE_AT, 68), ("ammo", AMMO_AT, 44), ("skill", SKILL_AT, 44), ("sight", SIGHT_AT, 44)]
 
 
 # ---------------------------------------------------------------- языки
@@ -6200,6 +6200,7 @@ class Game:
         self.clock = pygame.time.Clock()
         self.fonts, self.text_cache, self.rot_cache, self.sprites = {}, {}, {}, {}
         self.gear_page = 0
+        self.thumbs, self.cards = {}, {}
         self.keyed, self.icons = {}, {}
         self.cards, self.snapshot = {}, None
         self.pictures, self.pick = {}, "avatars"
@@ -6344,6 +6345,19 @@ class Game:
         setattr(rect, anchor, (int(pos[0]), int(pos[1])))
         surf.blit(img, rect)
 
+    def thumb(self, cls, color, marks, width, height):
+        """уменьшенный танк для меню: готовится один раз, а не на каждом кадре"""
+        key = (cls, color, marks, width, height)
+        art = self.thumbs.get(key)
+        if art is None:
+            hull, tur = self.base_sprite(cls, color, marks)
+            both = hull.copy()
+            both.blit(tur, (0, 0))
+            both = both.subsurface(both.get_bounding_rect())
+            zoom = min(width / both.get_width(), height / both.get_height())
+            art = self.thumbs[key] = pygame.transform.rotozoom(both, 0, zoom).convert_alpha()
+        return art
+
     def base_sprite(self, cls, color, marks=0):
         key = (cls, color, marks)
         if key not in self.sprites:
@@ -6435,7 +6449,7 @@ class Game:
         for key in b.gear:  # кнопки снаряжения
             if not GEAR[key][3]:
                 continue
-            if math.hypot(x - GEAR_AT[slot][0], y - GEAR_AT[slot][1]) < 32:
+            if math.hypot(x - GEAR_AT[slot][0], y - GEAR_AT[slot][1]) < 43:
                 f["role"] = "gear"
                 b.use_gear(key)
                 return
@@ -6470,12 +6484,6 @@ class Game:
             return
         if math.hypot(pos[0] - f["start"][0], pos[1] - f["start"][1]) > 14:
             f["moved"] = True
-        if f["role"] == "aim":  # прицельный круг едет за пальцем, чтобы разворот был мгновенным
-            sx, sy = f["start"]
-            d = math.hypot(pos[0] - sx, pos[1] - sy)
-            if d > 75:
-                k = (d - 75) / d
-                f["start"] = (sx + (pos[0] - sx) * k, sy + (pos[1] - sy) * k)
         if self.state == "tree" and f["moved"]:
             self.scroll -= pos[0] - f["pos"][0]
             self.scroll_y -= pos[1] - f["pos"][1]
@@ -6500,9 +6508,9 @@ class Game:
 
     def arty_touch(self, f, pos):
         b = self.battle
-        if math.hypot(pos[0] - FIRE_AT[0], pos[1] - FIRE_AT[1]) < 60:
+        if math.hypot(pos[0] - FIRE_AT[0], pos[1] - FIRE_AT[1]) < 68:
             b.fire_arty(b.player, *b.arty_aim)
-        elif math.hypot(pos[0] - AMMO_AT[0], pos[1] - AMMO_AT[1]) < 36:
+        elif math.hypot(pos[0] - AMMO_AT[0], pos[1] - AMMO_AT[1]) < 44:
             b.next_ammo()
         elif pygame.Rect(ARTY_CLOSE).collidepoint(pos):
             b.arty_map = False
@@ -6516,9 +6524,9 @@ class Game:
         p = b.player
         self.text(s, "Двигайте прицел пальцем по карте", 22, (W / 2, H - 20), (240, 214, 90))
         ready = p.cool <= 0
-        self.round_button(FIRE_AT, 56, (200, 80, 50), ready, 1 - p.cool / max(p.total, 0.1),
+        self.round_button(FIRE_AT, 64, (200, 80, 50), ready, 1 - p.cool / max(p.total, 0.1),
                           "ОГОНЬ" if ready else "%.1f" % p.cool)
-        self.round_button(AMMO_AT, 34, ((130, 130, 110), (50, 130, 170), (190, 100, 40))[b.ammo], True, 0,
+        self.round_button(AMMO_AT, 42, ((130, 130, 110), (50, 130, 170), (190, 100, 40))[b.ammo], True, 0,
                           ("обыч.", "брон.", "фугас")[b.ammo], str(b.stock[b.ammo]))
         if p.drum:
             self.drum_icons(p.loaded or (p.drum if ready else 0), p.drum)
@@ -6784,29 +6792,40 @@ class Game:
             return "опыт: %d" % TIER_XP[c["tier"]], True
         return "закрыт", False
 
-    def tank_card(self, rect, i, state, active=False, on=True):
-        """карточка танка: уровень, силуэт, название и состояние"""
-        c, s = CLASSES[i], self.canvas
-        r = pygame.Rect(rect)
+    def draw_card(self, s, i, state, active, on, color, marks):
+        c = CLASSES[i]
+        r = s.get_rect()
         cat = c["cat"]
         col = {"premium": (204, 162, 28), "collector": (36, 92, 190)}.get(cat, (70, 86, 66) if on else (52, 56, 50))
         pygame.draw.rect(s, col, r, border_radius=8)
         edge = (255, 255, 255) if cat else (245, 210, 90)
         pygame.draw.rect(s, edge if active else (150, 156, 130), r, 3 if active else 1, border_radius=8)
-        hull, tur = self.base_sprite(i, self.my_color(i), self.save["marks"].get(c["id"], 0))
-        k = 46 / hull.get_width() * 1.75
-        key = ("icon", i, hull)
-        icon = self.icons.get(key)
-        if icon is None:
-            both = hull.copy()
-            both.blit(tur, (0, 0))
-            icon = self.icons[key] = pygame.transform.rotozoom(both, 0, k)
+        hull, tur = self.base_sprite(i, color, marks)
+        both = hull.copy()
+        both.blit(tur, (0, 0))
+        icon = pygame.transform.rotozoom(both, 0, 46 / hull.get_width() * 1.75)
         s.blit(icon, icon.get_rect(center=(r.centerx + 8, r.centery - 6)))
         self.text(s, ROMAN[c["tier"]], 22, (r.x + 6, r.y + 11), (255, 255, 255) if cat else (240, 214, 90), "midleft")
         self.text(s, c["short"], 18, (r.right - 6, r.y + 10), (255, 255, 255) if cat else (190, 200, 170),
                   "midright")
         self.text(s, c["name"], 23, (r.x + 6, r.bottom - 24), anchor="midleft")
         self.text(s, state, 19, (r.right - 6, r.bottom - 9), (255, 255, 255) if cat else (210, 215, 200), "midright")
+
+    def tank_card(self, rect, i, state, active=False, on=True):
+        """карточка танка: уровень, силуэт, название и состояние"""
+        r = pygame.Rect(rect)
+        color, marks = self.my_color(i), self.save["marks"].get(CLASSES[i]["id"], 0)
+        key = (i, state, active, on, color, marks, r.size, TR.lang)
+        card = self.cards.get(key)
+        if card is None:
+            card = pygame.Surface(r.size).convert()
+            card.fill((34, 40, 34))  # цвет фона дерева за скруглёнными углами
+            self.draw_card(card, i, state, active, on, color, marks)
+            card.set_colorkey((34, 40, 34))
+            while len(self.cards) >= 400:
+                del self.cards[next(iter(self.cards))]
+            self.cards[key] = card
+        self.canvas.blit(card, r)
         hit = any(r.collidepoint(p) for p in self.clicked)
         if hit:
             self.clicked = []
@@ -7476,12 +7495,7 @@ class Game:
             chosen = save["camo"] == n
             pygame.draw.rect(s, (96, 82, 46) if chosen else (60, 76, 58) if can else (48, 52, 46), r, border_radius=10)
             pygame.draw.rect(s, (255, 222, 70) if chosen else (130, 140, 116), r, 3 if chosen else 1, border_radius=10)
-            hull, tur = self.base_sprite(cls, camo_color(n) if n else NATIONS[spec["nation"]][1])
-            both = hull.copy()
-            both.blit(tur, (0, 0))
-            both = both.subsurface(both.get_bounding_rect())
-            zoom = min(120 / both.get_width(), 46 / both.get_height())
-            art = pygame.transform.rotozoom(both, 0, zoom)
+            art = self.thumb(cls, camo_color(n) if n else NATIONS[spec["nation"]][1], 0, 120, 46)
             s.blit(art, art.get_rect(center=(r.centerx, r.y + 27)))
             self.text(s, name, 20, (r.centerx, r.y + 60), maxw=146)
             self.text(s, "выбрано" if chosen else "есть" if owned else "%d серебра" % price, 18,
@@ -7633,8 +7647,11 @@ class Game:
 
     def profile(self):
         s, save = self.canvas, self.save
-        s.blit(self.picture("bgs", save["bg"]), (0, 0))
-        s.blit(self.profile_veil, (0, 0))
+        back = self.pictures.get(("profile", save["bg"]))
+        if back is None:
+            back = self.pictures["profile", save["bg"]] = self.picture("bgs", save["bg"]).copy().convert()
+            back.blit(self.profile_veil, (0, 0))
+        s.blit(back, (0, 0))
         self.profile_tabs()
         if self.state != "profile":
             return
@@ -7758,11 +7775,7 @@ class Game:
         for i, tid in enumerate(tanks[self.page * per:self.page * per + per]):
             c, y = CLASSES[BY_ID[tid]], 172 + i * 54
             s.fill((74, 82, 70), (30, y - 27, 900, 1))
-            hull, tur = self.base_sprite(BY_ID[tid], self.my_color(BY_ID[tid]), save["marks"].get(tid, 0))
-            both = hull.copy()
-            both.blit(tur, (0, 0))
-            both = both.subsurface(both.get_bounding_rect())
-            art = pygame.transform.rotozoom(both, 0, min(96 / both.get_width(), 46 / both.get_height()))
+            art = self.thumb(BY_ID[tid], self.my_color(BY_ID[tid]), save["marks"].get(tid, 0), 96, 46)
             s.blit(art, art.get_rect(center=(86, y)))
             battles, wins, kills, deaths = save["tstats"].get(tid, (0, 0, 0, 0))
             self.text(s, c["name"], 28, (150, y), anchor="midleft", maxw=210)
@@ -7949,7 +7962,7 @@ class Game:
     def drum_icons(self, loaded, size):
         """снаряды в барабане значками над кнопкой огня"""
         s = self.canvas
-        left, top = FIRE_AT[0] - (size * 17 - 5) // 2, FIRE_AT[1] - 98
+        left, top = min(FIRE_AT[0] - (size * 17 - 5) // 2, W - 10 - size * 17), FIRE_AT[1] - 103
         pygame.draw.rect(s, (24, 28, 26), (left - 7, top - 5, size * 17 + 9, 38), border_radius=9)
         for n in range(size):
             x, full = left + n * 17, n < loaded
@@ -7966,25 +7979,25 @@ class Game:
         for f in self.fingers.values():
             if f["role"] == "move":
                 dx, dy = f["pos"][0] - sx, f["pos"][1] - sy
-            elif f["role"] == "aim" and f["moved"]:
+            elif f["role"] == "aim":
                 ax, ay = f["start"]
-                k = min(1, 50 / (math.hypot(f["pos"][0] - ax, f["pos"][1] - ay) or 1))
-                pygame.draw.circle(s, (230, 230, 220), (int(ax), int(ay)), 50, 2)
-                s.blit(self.disc(20, (210, 210, 200), 150), (int(ax + (f["pos"][0] - ax) * k) - 20,
-                                                            int(ay + (f["pos"][1] - ay) * k) - 20))
+                adx, ady = f["pos"][0] - ax, f["pos"][1] - ay
+                k = min(1, 65 / (math.hypot(adx, ady) or 1))
+                pygame.draw.circle(s, (230, 230, 220), (int(ax), int(ay)), 65, 3)
+                s.blit(self.disc(28, (210, 210, 200), 160), (int(ax + adx * k) - 28, int(ay + ady * k) - 28))
         d = math.hypot(dx, dy)
         k = min(1, STICK_R / d) if d else 0
         pygame.draw.circle(s, (230, 230, 220), STICK_AT, STICK_R, 3)
         s.blit(self.disc(30, (210, 210, 200), 160), (int(sx + dx * k) - 30, int(sy + dy * k) - 30))
         ready = p.cool <= 0
-        self.round_button(FIRE_AT, 56, (200, 80, 50), ready, 1 - p.cool / max(p.total, 0.1),
+        self.round_button(FIRE_AT, 64, (200, 80, 50), ready, 1 - p.cool / max(p.total, 0.1),
                           "ОГОНЬ" if ready else "%.1f" % p.cool)
         if p.drum:
             self.drum_icons(p.loaded or (p.drum if ready else 0), p.drum)
         if p.spec["kind"] == "a":
-            self.round_button(SIGHT_AT, 34, (60, 130, 170), True, 0, "ПРИЦЕЛ", size=18)
+            self.round_button(SIGHT_AT, 42, (60, 130, 170), True, 0, "ПРИЦЕЛ")
         elif p.spec.get("double"):
-            self.round_button(SIGHT_AT, 34, (190, 100, 40) if p.salvo else (60, 130, 170), True, 0,
+            self.round_button(SIGHT_AT, 42, (190, 100, 40) if p.salvo else (60, 130, 170), True, 0,
                               "залп" if p.salvo else "по 1")
             for i, left in enumerate(p.guns):  # перезарядка каждого ствола
                 x, y = SIGHT_AT[0] - 46 + i * 48, SIGHT_AT[1] - 70
@@ -7992,10 +8005,10 @@ class Game:
                                  border_radius=5)
                 self.text(self.canvas, "ОК" if left <= 0 else "%.1f" % left, 20, (x + 22, y + 11))
         if b.mode == "revive":
-            self.round_button(SKILL_AT, 34, (60, 120, 200), p.skill_cool <= 0,
+            self.round_button(SKILL_AT, 42, (60, 120, 200), p.skill_cool <= 0,
                               1 - max(0, p.skill_cool) / SKILLS[p.skill], p.skill,
-                              None if p.skill_cool <= 0 else "%d" % math.ceil(p.skill_cool), size=18)
-        self.round_button(AMMO_AT, 34, ((130, 130, 110), (50, 130, 170), (190, 100, 40))[b.ammo], True, 0,
+                              None if p.skill_cool <= 0 else "%d" % math.ceil(p.skill_cool))
+        self.round_button(AMMO_AT, 42, ((130, 130, 110), (50, 130, 170), (190, 100, 40))[b.ammo], True, 0,
                           ("обыч.", "брон.", "фугас")[b.ammo], str(b.stock[b.ammo]))
         slot = 0
         for key in b.gear:
@@ -8006,8 +8019,8 @@ class Game:
             ready = left <= 0 and b.save["silver"] >= price
             color = (220, 90, 40) if key in ("ext", "auto", "foam") and p.burning > 0 else \
                 (70, 150, 90) if b.gear_need_damage(key) else (112, 100, 140)
-            self.round_button(GEAR_AT[slot], 30, color, ready, 1 - left / cool, label,
-                              None if left <= 0 else "%d" % math.ceil(left), size=17)
+            self.round_button(GEAR_AT[slot], 40, color, ready, 1 - left / cool, label,
+                              None if left <= 0 else "%d" % math.ceil(left), size=22)
             slot += 1
 
     def intro_frame(self, dt):
