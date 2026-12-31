@@ -3,7 +3,7 @@
 
 Запуск: установить pygame (Pip -> pygame), открыть этот файл и нажать Play.
 На компьютере: WASD - ехать, мышь - прицел и кнопки, пробел - огонь,
-Q - тип снаряда, R - ремонт модулей, F - аптечка экипажу.
+Q - тип снаряда, R, F, E - снаряжение в первом, втором и третьем слоте.
 Аккаунты хранятся на устройстве в файле ovrag_accounts.json.
 """
 import array
@@ -154,10 +154,32 @@ def skill_of(spec):
 CAMO_CHANCE = 0.55  # боты с такой же окраской, какую можно купить игроку
 
 
-# третий слот снаряжения: название, описание, подпись на кнопке (пусто: действует весь бой)
-EXTRAS = {"boost": ("Форсаж", "+35% скорости на 8 секунд", "ФОРС"),
-          "adren": ("Адреналин", "перезарядка быстрее на 30% на 8 секунд", "АДР"),
-          "ration": ("Доппаёк", "весь бой: скорость, обзор и заряжание +6%", "")}
+# снаряжение: на танк берут три предмета. ключ: (название, кнопка, цена серебром, перезарядка, описание)
+# перезарядка 0: действует весь бой, цена списывается в начале боя; остальные платят за каждое применение
+GEAR_SLOTS = 3
+GEAR = {
+    "full": ("Большой ремкомплект", "КОМБО", 600, 30, "ремонт, аптечка и огнетушитель сразу"),
+    "rep": ("Ремкомплект", "РЕМ", 60, 45, "чинит один модуль"),
+    "rep2": ("Набор механика", "РЕМ+", 200, 30, "чинит все модули"),
+    "med": ("Аптечка", "АПТ", 60, 45, "лечит одного танкиста"),
+    "med2": ("Большая аптечка", "АПТ+", 200, 30, "лечит весь экипаж"),
+    "ext": ("Огнетушитель", "ОГН", 40, 45, "тушит пожар"),
+    "auto": ("Автоогнетушитель", "АВТО", 250, 30, "сам тушит пожар"),
+    "boost": ("Форсаж", "ФОРС", 100, 45, "+35% скорости на 8 секунд"),
+    "turbo": ("Турбонаддув", "ТУРБО", 220, 45, "+60% скорости на 6 секунд"),
+    "adren": ("Адреналин", "АДР", 150, 45, "перезарядка быстрее на 30% на 8 секунд"),
+    "heal": ("Полевая починка", "ПОЧ", 500, 60, "возвращает 25% прочности"),
+    "smoke": ("Дымовая шашка", "ДЫМ", 120, 45, "дым скрывает вас на 5 секунд"),
+    "shield": ("Навесная броня", "ЩИТ", 300, 60, "гасит 65% урона 4 секунды"),
+    "flare": ("Сигнальная ракета", "СИГН", 200, 60, "показывает всех врагов на 5 секунд"),
+    "mine": ("Мина", "МИНА", 80, 30, "оставляет мину позади танка"),
+    "strike": ("Артудар", "УДАР", 450, 75, "удар по ближайшему врагу"),
+    "ration": ("Доппаёк", "", 150, 0, "скорость, обзор и заряжание +6%"),
+    "fuel": ("Хорошее топливо", "", 80, 0, "скорость +8%"),
+    "binoc": ("Бинокль", "", 80, 0, "обзор +10%"),
+    "powder": ("Отборный порох", "", 180, 0, "урон +5%"),
+}
+DEFAULT_GEAR = ["rep", "med", "ext"]
 AP_PRICE = 25  # серебра за бронебойный снаряд на уровень танка
 AMMO_MAX = 60
 DEFAULT_LOAD = [40, 0, 20]  # обычные, бронебойные, фугасы
@@ -1505,9 +1527,10 @@ def upgrade_save(old=None):
                 sound=True, music=True, fx=True, fps=False, autoaim=True, xp=0, camo=0, kills=0, ricochets=0,
                 best_dmg=0, best_kills=0, best_wave=0, boss_kills=0, camos=[], awards=[],
                 tank_id="ms1", garage=[], researched=[], mods={}, tank_xp={}, equip={}, equip_owned={},
-                crew={}, daily={}, res_mods={}, moe={}, marks={}, chests=0, spotted=0, q={}, extra="boost",
+                crew={}, daily={}, res_mods={}, moe={}, marks={}, chests=0, spotted=0, q={}, gear=list(DEFAULT_GEAR),
                 load={}, owned_mods={}, away={}, avatar=0, bg=0, avatars=[], bgs=[], tstats={})
     data.update(old or {})
+    data["gear"] = [k for k in data["gear"] if k in GEAR][:GEAR_SLOTS]
     if "st" not in data:  # раньше рекорды считались со всех режимов: начинаем заново
         data.update(st={}, best_dmg=0, best_kills=0)
     if "coins" in data:  # монеты и траты из 2.0 возвращаются серебром
@@ -3176,11 +3199,7 @@ class Battle:
         self.stock[0] += load[1] - self.stock[1]
         self.ammo = next((i for i, n in enumerate(self.stock) if n), 0)
         self.ap_spent = 0
-        self.extra, self.extra_cool, self.extra_left = save["extra"], 0.0, 0.0
-        if self.extra == "ration":
-            self.player.fast, self.player.quick, self.player.keen = 1.06, 0.94, 1.06
-        self.kit_cool = 0.0  # ремкомплект
-        self.med_cool = 0.0  # аптечка
+        self.start_gear(save)
         self.ricochets = 0
         self.message = dict((m[0], m[2]) for m in MODES)[mode]
         self.msg_time = 4.0
@@ -3809,7 +3828,7 @@ class Battle:
             return
         t.burning, t.burn_tick, t.burn_by = FIRE_TIME, 1.0, src
         if t.player:
-            self.say("Пожар! Нажмите ОГН", 3.0)
+            self.say("Пожар!", 3.0)
         elif src.player:
             self.texts.append([t.x, t.y - 62, "Пожар!", (255, 150, 60), 1.4])
 
@@ -3839,16 +3858,129 @@ class Battle:
         if t.hp < 1:
             self.kill(t, src)
 
-    def extinguish(self):
+    def start_gear(self, save):
+        """берёт с собой выбранное снаряжение; то, что действует весь бой, оплачивается сразу"""
         p = self.player
-        if not p.alive or p.ext_cool > 0:
+        self.gear, self.gear_spent = list(save["gear"]), 0
+        self.gear_cool = {k: 0.0 for k in self.gear}
+        self.boosts = {}  # сколько ещё действуют форсаж и адреналин
+        for key in self.gear:
+            if GEAR[key][3] or not self.pay(key):
+                continue
+            if key == "ration":
+                p.speed, p.view = p.speed * 1.06, p.view * 1.06
+                p.reload *= 0.94
+            elif key == "fuel":
+                p.speed *= 1.08
+            elif key == "binoc":
+                p.view *= 1.10
+            elif key == "powder":
+                p.dmg *= 1.05
+
+    def pay(self, key):
+        price = GEAR[key][2]
+        if self.save["silver"] < price:
+            return False
+        self.save["silver"] -= price
+        self.gear_spent += price
+        return True
+
+    def gear_need_damage(self, key):
+        """подсветить кнопку зелёным, когда есть что чинить"""
+        return key in ("full", "rep", "rep2", "med", "med2") and self.gear_need(key)
+
+    def gear_need(self, key):
+        """есть ли сейчас от предмета толк"""
+        p = self.player
+        parts = any(p.state[k] for k in PARTS)
+        crew = any(p.state[k] for k in CREWMEN)
+        if key == "full":
+            return parts or crew or p.burning > 0
+        if key in ("rep", "rep2"):
+            return parts
+        if key in ("med", "med2"):
+            return crew
+        if key in ("ext", "auto"):
+            return p.burning > 0
+        if key == "heal":
+            return p.hp < p.maxhp
+        if key == "strike":
+            return self.nearest_foe(p, 800, need_los=False) is not None
+        return True
+
+    def use_gear(self, key):
+        p = self.player
+        if not p.alive or self.result is not None or key not in self.gear_cool:
             return
-        if p.burning <= 0:
-            self.say("Танк не горит", 1.2)
+        name, _, price, cool, _ = GEAR[key]
+        if not cool or self.gear_cool[key] > 0:
             return
-        p.burning, p.ext_cool = 0.0, 30.0
-        self.say("Пожар потушен", 1.5)
+        if not self.gear_need(key):
+            idle = {"rep": "Все модули целы", "rep2": "Все модули целы", "med": "Экипаж цел", "med2": "Экипаж цел",
+                    "ext": "Танк не горит", "auto": "Танк не горит", "strike": "Артудар: врага не видно"}
+            self.say(idle.get(key, "Сейчас не нужно"), 1.2)
+            return
+        if not self.pay(key):
+            self.say("Не хватает серебра", 1.5)
+            return
+        self.gear_cool[key] = float(cool)
+        if key in ("rep", "med"):  # простые чинят только самое тяжёлое повреждение
+            keys = PARTS if key == "rep" else CREWMEN
+            p.state[max(keys, key=lambda k: p.state[k])] = 0
+        if key in ("rep2", "full"):
+            p.state.update(dict.fromkeys(PARTS, 0))
+        if key in ("med2", "full"):
+            p.state.update(dict.fromkeys(CREWMEN, 0))
+        if key in ("ext", "auto", "full"):
+            p.burning = 0.0
+        if key in ("boost", "turbo", "adren"):
+            self.boosts[key] = 6.0 if key == "turbo" else 8.0
+            self.apply_boosts()
+            if key == "adren":
+                p.cool *= 0.7
+                p.guns = [g * 0.7 for g in p.guns]
+        elif key == "heal":
+            p.hp = min(p.maxhp, p.hp + p.maxhp * 0.25)
+            self.burst(p.x, p.y, 14, (120, 230, 140), 110, 0.6)
+        elif key == "smoke":
+            p.buff["smoke"] = 5.0
+            p.seen.clear()
+            self.smokes.append([p.x, p.y, 5.0])
+        elif key == "shield":
+            p.buff["shield"] = 4.0
+        elif key == "flare":
+            for t in self.tanks:
+                if t.alive and t.team != p.team:
+                    t.seen[p.team] = 5.0
+        elif key == "mine":
+            self.mines.append([p.x - math.cos(p.angle) * p.r * 1.6, p.y - math.sin(p.angle) * p.r * 1.6, 1.0, p])
+            del self.mines[:-12]
+        elif key == "strike":
+            e = self.nearest_foe(p, 800, need_los=False)
+            for i in range(5):
+                off = 0 if i == 0 else 90
+                self.strikes.append([e.x + random.uniform(-off, off), e.y + random.uniform(-off, off),
+                                     1.1 + i * 0.25, p])
+        self.say(name + "!", 1.5)
         self.sound("fix")
+
+    def apply_boosts(self):
+        p = self.player
+        p.fast = (1.35 if "boost" in self.boosts else 1.0) * (1.25 if "turbo" in self.boosts else 1.0)
+        if "turbo" in self.boosts and "boost" not in self.boosts:
+            p.fast = 1.6
+        p.quick = 0.7 if "adren" in self.boosts else 1.0
+
+    def update_gear(self, dt):
+        for key in self.gear_cool:
+            self.gear_cool[key] -= dt
+        for key in list(self.boosts):
+            self.boosts[key] -= dt
+            if self.boosts[key] <= 0:
+                del self.boosts[key]
+                self.apply_boosts()
+        if "auto" in self.gear_cool and self.player.burning > 0:
+            self.use_gear("auto")
 
     def crit(self, t, zone, src, chance):
         """взрыв задевает случайный модуль или танкиста с этой стороны"""
@@ -3996,45 +4128,12 @@ class Battle:
         self.burst(*tile_center(c, r), 14, (164, 120, 70), 170, 0.6)
 
     # -- ремкомплект, аптечка, снаряды
-    def use_kit(self, keys, cool, done, idle):
-        p = self.player
-        if not p.alive or getattr(self, cool) > 0:
-            return
-        if not any(p.state[k] for k in keys):
-            self.say(idle, 1.2)
-            return
-        for k in keys:
-            p.state[k] = 0
-        setattr(self, cool, 30.0)
-        self.say(done, 1.5)
-        self.sound("fix")
-
-    def repair(self):
-        self.use_kit(PARTS, "kit_cool", "Модули отремонтированы", "Все модули целы")
-
-    def medkit(self):
-        self.use_kit(CREWMEN, "med_cool", "Экипаж в строю", "Экипаж цел")
-
     def next_ammo(self):
         for i in (1, 2, 3):
             n = (self.ammo + i) % 3
             if self.stock[n] > 0:
                 self.ammo = n
                 return
-
-    def use_extra(self):
-        p = self.player
-        if not p.alive or self.extra == "ration" or self.extra_cool > 0:
-            return
-        if self.extra == "boost":
-            p.fast = 1.35
-        else:
-            p.quick = 0.7
-            p.cool *= 0.7
-            p.guns = [g * 0.7 for g in p.guns]
-        self.extra_left, self.extra_cool = 8.0, 45.0
-        self.say(EXTRAS[self.extra][0] + "!", 1.5)
-        self.sound("fix")
 
     # -- движение и боты
     def move(self, t, dx, dy, dt):
@@ -4631,13 +4730,7 @@ class Battle:
         self.rec_clock += dt
         if self.rec_clock >= REPLAY_STEP:
             self.record()
-        self.kit_cool -= dt
-        self.med_cool -= dt
-        self.extra_cool -= dt
-        if self.extra_left > 0:
-            self.extra_left -= dt
-            if self.extra_left <= 0:
-                self.player.fast = self.player.quick = 1.0
+        self.update_gear(dt)
         p = self.player
         for t in self.tanks:
             t.cool -= dt
@@ -4657,14 +4750,12 @@ class Battle:
                     t.hp = min(t.maxhp, t.hp + t.maxhp * t.perk("regen") * dt)
             if self.mode == "revive":
                 t.skill_cool -= dt
-                for name, left in t.buff.items():
-                    if left > 0:
-                        t.buff[name] = left - dt
                 if not t.player and t.alive and t.target and t.skill_cool <= 0 and random.random() < dt * 0.5 \
                         and (t.skill != "РЕМОНТ" or t.hp < t.maxhp * 0.6):
                     self.use_skill(t)
-            elif t.buff["slow"] > 0:
-                t.buff["slow"] -= dt
+            for name, left in t.buff.items():
+                if left > 0:
+                    t.buff[name] = left - dt
             was = t.seen.get(0, 0)
             for k in t.seen:
                 t.seen[k] -= dt
@@ -5228,15 +5319,13 @@ class Replay:
 
 
 # ---------------------------------------------------------------- игра и интерфейс
-FIRE_AT, MED_AT = (W - 82, H - 82), (W - 205, H - 62)
-KIT_AT, AMMO_AT = (W - 175, H - 172), (W - 58, H - 230)
-EXTRA_AT = (W - 270, H - 140)
-SKILL_AT = (W - 298, H - 52)
+FIRE_AT, AMMO_AT = (W - 72, H - 72), (W - 168, H - 44)
+SIGHT_AT, SKILL_AT = (W - 160, H - 134), (W - 246, H - 44)
+GEAR_AT = [(W - 38, H - 340), (W - 38, H - 276), (W - 38, H - 212)]  # снаряжение: столбиком у правого края
+STICK_AT, STICK_R = (118, H - 128), 70  # джойстик движения стоит на месте
 SIGHT_ZOOM = 0.5  # в прицеле арты поле видно вдвое шире
 ARTY_CLOSE = (8, H - 78, 112, 62)
-SIGHT_AT = (W - 180, H - 272)
-EXT_AT = (W - 60, H - 326)
-BUTTONS = [("fire", FIRE_AT, 66), ("med", MED_AT, 46), ("kit", KIT_AT, 44), ("ammo", AMMO_AT, 44), ("extra", EXTRA_AT, 44), ("skill", SKILL_AT, 44), ("sight", SIGHT_AT, 44), ("ext", EXT_AT, 44)]
+BUTTONS = [("fire", FIRE_AT, 60), ("ammo", AMMO_AT, 36), ("skill", SKILL_AT, 36), ("sight", SIGHT_AT, 36)]
 
 
 # ---------------------------------------------------------------- языки
@@ -5799,6 +5888,58 @@ TRANSLATIONS = """
 +10 с~+10 s~+10 с~+10 s~+10 s~+10 s~+10 s~+10 s
 Пуск~Play~Пуск~Start~Lecture~Reproducir~Tocar~Start
 Пауза~Pause~Пауза~Pause~Pause~Pausa~Pausa~Pauza
+КОМБО~ALL~КОМБО~KOMBI~COMBO~COMBO~COMBO~KOMBO
+РЕМ+~REP+~РЕМ+~REP+~REP+~REP+~REP+~NAP+
+АПТ+~MED+~АПТ+~MED+~SOIN+~BOT+~KIT+~APT+
+АВТО~AUTO~АВТО~AUTO~AUTO~AUTO~AUTO~AUTO
+ТУРБО~TURBO~ТУРБО~TURBO~TURBO~TURBO~TURBO~TURBO
+ПОЧ~FIX~ЛАГ~FLICK~RÉPAR~ARREG~REPAR~NAPR
+СИГН~FLARE~СИГН~SIGNAL~FUSÉE~BENGA~SINAL~FLARA
+УДАР~STRIKE~УДАР~SCHLAG~FRAPPE~ATAQUE~ATAQUE~NALOT
+Большой ремкомплект~Large repair kit~Великий ремкомплект~Großes Reparaturset~Grand kit de réparation~Gran kit de reparación~Grande kit de reparo~Duży zestaw naprawczy
+Набор механика~Mechanic's set~Набір механіка~Mechanikerset~Kit de mécanicien~Kit del mecánico~Kit do mecânico~Zestaw mechanika
+Большая аптечка~Large first aid kit~Велика аптечка~Großer Verbandkasten~Grande trousse de soins~Botiquín grande~Kit médico grande~Duża apteczka
+Ремкомплект~Repair kit~Ремкомплект~Reparaturset~Kit de réparation~Kit de reparación~Kit de reparo~Zestaw naprawczy
+Аптечка~First aid kit~Аптечка~Verbandkasten~Trousse de soins~Botiquín~Kit médico~Apteczka
+Огнетушитель~Extinguisher~Вогнегасник~Feuerlöscher~Extincteur~Extintor~Extintor~Gaśnica
+Автоогнетушитель~Auto extinguisher~Автовогнегасник~Löschautomatik~Extincteur automatique~Extintor automático~Extintor automático~Gaśnica automatyczna
+Турбонаддув~Turbocharger~Турбонаддув~Turbolader~Turbo~Turbo~Turbo~Turbosprężarka
+Полевая починка~Field repairs~Польовий ремонт~Feldreparatur~Réparation de campagne~Reparación de campo~Reparo de campo~Naprawa polowa
+Дымовая шашка~Smoke grenade~Димова шашка~Rauchgranate~Fumigène~Granada de humo~Granada de fumaça~Świeca dymna
+Навесная броня~Add-on armor~Навісна броня~Zusatzpanzerung~Blindage additionnel~Blindaje adicional~Blindagem extra~Dodatkowy pancerz
+Сигнальная ракета~Signal flare~Сигнальна ракета~Leuchtrakete~Fusée éclairante~Bengala~Sinalizador~Flara
+Мина~Mine~Міна~Mine~Mine~Mina~Mina~Mina
+Артудар~Artillery strike~Артудар~Artillerieschlag~Frappe d'artillerie~Ataque de artillería~Ataque de artilharia~Nalot artyleryjski
+Хорошее топливо~Good fuel~Гарне пальне~Guter Treibstoff~Bon carburant~Buen combustible~Bom combustível~Dobre paliwo
+Бинокль~Binoculars~Бінокль~Fernglas~Jumelles~Prismáticos~Binóculo~Lornetka
+Отборный порох~Select powder~Добірний порох~Edelpulver~Poudre de choix~Pólvora selecta~Pólvora selecionada~Wyborowy proch
+ремонт, аптечка и огнетушитель сразу~repair, first aid and extinguisher at once~ремонт, аптечка і вогнегасник разом~Reparatur, Erste Hilfe und Löschen zugleich~réparation, soins et extincteur à la fois~reparación, botiquín y extintor a la vez~reparo, primeiros socorros e extintor juntos~naprawa, apteczka i gaśnica naraz
+чинит один модуль~repairs one module~лагодить один модуль~repariert ein Modul~répare un module~repara un módulo~conserta um módulo~naprawia jeden moduł
+чинит все модули~repairs all modules~лагодить усі модулі~repariert alle Module~répare tous les modules~repara todos los módulos~conserta todos os módulos~naprawia wszystkie moduły
+лечит одного танкиста~heals one crew member~лікує одного танкіста~heilt ein Besatzungsmitglied~soigne un membre d'équipage~cura a un tripulante~cura um tripulante~leczy jednego czołgistę
+лечит весь экипаж~heals the whole crew~лікує весь екіпаж~heilt die ganze Besatzung~soigne tout l'équipage~cura a toda la tripulación~cura toda a tripulação~leczy całą załogę
+тушит пожар~puts out fire~гасить пожежу~löscht den Brand~éteint l'incendie~apaga el fuego~apaga o fogo~gasi pożar
+сам тушит пожар~puts out fire by itself~сам гасить пожежу~löscht den Brand selbst~éteint l'incendie tout seul~apaga el fuego solo~apaga o fogo sozinho~sam gasi pożar
++35% скорости на 8 секунд~+35% speed for 8 seconds~+35% швидкості на 8 секунд~+35% Tempo für 8 Sekunden~+35 % de vitesse pendant 8 s~+35% de velocidad por 8 s~+35% de velocidade por 8 s~+35% prędkości na 8 sekund
++60% скорости на 6 секунд~+60% speed for 6 seconds~+60% швидкості на 6 секунд~+60% Tempo für 6 Sekunden~+60 % de vitesse pendant 6 s~+60% de velocidad por 6 s~+60% de velocidade por 6 s~+60% prędkości na 6 sekund
+перезарядка быстрее на 30% на 8 секунд~reload 30% faster for 8 seconds~перезарядка швидша на 30% на 8 секунд~30% schneller laden für 8 Sekunden~recharge 30 % plus rapide pendant 8 s~recarga 30% más rápida por 8 s~recarga 30% mais rápida por 8 s~przeładowanie 30% szybsze na 8 sekund
+возвращает 25% прочности~restores 25% of hit points~повертає 25% міцності~stellt 25% Struktur her~rend 25 % des points de vie~recupera 25% de resistencia~restaura 25% da resistência~przywraca 25% wytrzymałości
+дым скрывает вас на 5 секунд~smoke hides you for 5 seconds~дим ховає вас на 5 секунд~Rauch verbirgt Sie 5 Sekunden~la fumée vous cache 5 s~el humo te oculta 5 s~a fumaça esconde você por 5 s~dym ukrywa cię na 5 sekund
+гасит 65% урона 4 секунды~blocks 65% damage for 4 seconds~гасить 65% шкоди 4 секунди~fängt 4 Sekunden 65% Schaden ab~bloque 65 % des dégâts 4 s~bloquea 65% del daño 4 s~bloqueia 65% do dano por 4 s~blokuje 65% obrażeń przez 4 sekundy
+показывает всех врагов на 5 секунд~reveals all enemies for 5 seconds~показує всіх ворогів на 5 секунд~zeigt alle Gegner 5 Sekunden~révèle tous les ennemis 5 s~muestra a todos los enemigos 5 s~revela todos os inimigos por 5 s~pokazuje wszystkich wrogów na 5 sekund
+оставляет мину позади танка~drops a mine behind the tank~залишає міну позаду танка~legt eine Mine hinter den Panzer~pose une mine derrière le char~deja una mina detrás del tanque~deixa uma mina atrás do tanque~zostawia minę za czołgiem
+удар по ближайшему врагу~strike on the nearest enemy~удар по найближчому ворогу~Schlag auf den nächsten Gegner~frappe sur l'ennemi le plus proche~ataque al enemigo más cercano~ataque ao inimigo mais próximo~nalot na najbliższego wroga
+скорость, обзор и заряжание +6%~speed, view and loading +6%~швидкість, огляд і заряджання +6%~Tempo, Sicht und Laden +6%~vitesse, vision et recharge +6 %~velocidad, visión y recarga +6%~velocidade, visão e recarga +6%~prędkość, widoczność i ładowanie +6%
+скорость +8%~speed +8%~швидкість +8%~Tempo +8%~vitesse +8 %~velocidad +8%~velocidade +8%~prędkość +8%
+обзор +10%~view range +10%~огляд +10%~Sichtweite +10%~vision +10 %~visión +10%~visão +10%~widoczność +10%
+урон +5%~damage +5%~шкода +5%~Schaden +5%~dégâts +5 %~daño +5%~dano +5%~obrażenia +5%
+Снаряжение: выбрано %d из %d~Consumables: %d of %d chosen~Спорядження: вибрано %d з %d~Verbrauch: %d von %d gewählt~Consommables : %d sur %d choisis~Consumibles: %d de %d elegidos~Consumíveis: %d de %d escolhidos~Ekwipunek: wybrano %d z %d
+Цена в серебре за применение; «весь бой» платится в начале боя~Price in silver per use; "whole battle" is paid at battle start~Ціна в сріблі за застосування; «весь бій» сплачується на початку бою~Preis in Silber pro Einsatz; „ganzes Gefecht" wird am Start bezahlt~Prix en argent par usage ; « tout le combat » est payé au début~Precio en plata por uso; "toda la batalla" se paga al empezar~Preço em prata por uso; "batalha toda" é pago no início~Cena w srebrze za użycie; „cała bitwa" płatne na starcie
+весь бой~whole battle~весь бій~ganzes Gefecht~tout le combat~toda la batalla~batalha toda~cała bitwa
+Ещё >~More >~Ще >~Mehr >~Plus >~Más >~Mais >~Więcej >
+Сейчас не нужно~Not needed now~Зараз не потрібно~Gerade nicht nötig~Inutile pour l'instant~Ahora no hace falta~Não precisa agora~Teraz niepotrzebne
+Не хватает серебра~Not enough silver~Не вистачає срібла~Nicht genug Silber~Pas assez d'argent~No hay suficiente plata~Prata insuficiente~Za mało srebra
+Снаряжение: -%d серебра~Consumables: -%d silver~Спорядження: -%d срібла~Verbrauch: -%d Silber~Consommables : -%d argent~Consumibles: -%d plata~Consumíveis: -%d prata~Ekwipunek: -%d srebra
 Продать~Sell~Продати~Verkaufen~Vendre~Vender~Vender~Sprzedaj
 Точно?~Sure?~Точно?~Sicher?~Sûr ?~¿Seguro?~Certeza?~Na pewno?
 Защита борта, %~Side armor, %~Захист борту, %~Seitenschutz, %~Blindage latéral, %~Blindaje lateral, %~Blindagem lateral, %~Pancerz bok, %
@@ -6061,6 +6202,7 @@ class Game:
         self.canvas = pygame.Surface((W, H)).convert()
         self.clock = pygame.time.Clock()
         self.fonts, self.text_cache, self.rot_cache, self.sprites = {}, {}, {}, {}
+        self.gear_page = 0
         self.keyed, self.icons = {}, {}
         self.cards, self.snapshot = {}, None
         self.pictures, self.pick = {}, "avatars"
@@ -6292,6 +6434,19 @@ class Game:
         if b.arty_map:
             self.arty_touch(f, pos)
             return
+        slot = 0
+        for key in b.gear:  # кнопки снаряжения
+            if not GEAR[key][3]:
+                continue
+            if math.hypot(x - GEAR_AT[slot][0], y - GEAR_AT[slot][1]) < 32:
+                f["role"] = "gear"
+                b.use_gear(key)
+                return
+            slot += 1
+        if math.hypot(x - STICK_AT[0], y - STICK_AT[1]) < STICK_R + 55 \
+                and not any(o["role"] == "move" for o in self.fingers.values()):
+            f["role"], f["start"] = "move", STICK_AT
+            return
         for role, (bx, by), rad in BUTTONS:
             if math.hypot(x - bx, y - by) < rad and not (role == "skill" and b.mode != "revive") \
                     and not (role == "sight" and b.player.spec["kind"] != "a"
@@ -6304,22 +6459,13 @@ class Game:
                         b.toggle_salvo()
                     else:
                         b.open_arty_map()
-                elif role == "med":
-                    b.medkit()
-                elif role == "kit":
-                    b.repair()
-                elif role == "ext":
-                    b.extinguish()
                 elif role == "skill":
                     b.use_skill(b.player)
-                elif role == "extra":
-                    b.use_extra()
                 else:
                     b.next_ammo()
                 return
-        role = "move" if x < W / 2 else "aim"
-        if not any(o["role"] == role for o in self.fingers.values()):
-            f["role"] = role
+        if x >= W / 2 and not any(o["role"] == "aim" for o in self.fingers.values()):
+            f["role"] = "aim"
 
     def drag(self, fid, pos):
         f = self.fingers.get(fid)
@@ -6327,7 +6473,7 @@ class Game:
             return
         if math.hypot(pos[0] - f["start"][0], pos[1] - f["start"][1]) > 14:
             f["moved"] = True
-        if f["role"] in ("move", "aim"):  # джойстик едет за пальцем, чтобы разворот был мгновенным
+        if f["role"] == "aim":  # прицельный круг едет за пальцем, чтобы разворот был мгновенным
             sx, sy = f["start"]
             d = math.hypot(pos[0] - sx, pos[1] - sy)
             if d > 75:
@@ -6346,7 +6492,7 @@ class Game:
     def up(self, fid):
         # отпускание пальца никогда не стреляет: огонь только кнопкой
         f = self.fingers.pop(fid, None)
-        if f and f["role"] in ("move", "aim", None) and not f["moved"] and self.state == "battle" \
+        if f and f["role"] in ("aim", None) and not f["moved"] and self.state == "battle" \
                 and self.battle.result is None and not self.battle.arty_map:
             self.battle.tap_lock(*f["start"])
         if f and f["role"] == "arty" and not f["moved"] and self.state == "battle" and self.battle.arty_map:
@@ -6357,9 +6503,9 @@ class Game:
 
     def arty_touch(self, f, pos):
         b = self.battle
-        if math.hypot(pos[0] - FIRE_AT[0], pos[1] - FIRE_AT[1]) < 66:
+        if math.hypot(pos[0] - FIRE_AT[0], pos[1] - FIRE_AT[1]) < 60:
             b.fire_arty(b.player, *b.arty_aim)
-        elif math.hypot(pos[0] - AMMO_AT[0], pos[1] - AMMO_AT[1]) < 44:
+        elif math.hypot(pos[0] - AMMO_AT[0], pos[1] - AMMO_AT[1]) < 36:
             b.next_ammo()
         elif pygame.Rect(ARTY_CLOSE).collidepoint(pos):
             b.arty_map = False
@@ -6373,9 +6519,9 @@ class Game:
         p = b.player
         self.text(s, "Двигайте прицел пальцем по карте", 22, (W / 2, H - 20), (240, 214, 90))
         ready = p.cool <= 0
-        self.round_button(FIRE_AT, 62, (200, 80, 50), ready, 1 - p.cool / max(p.total, 0.1),
+        self.round_button(FIRE_AT, 56, (200, 80, 50), ready, 1 - p.cool / max(p.total, 0.1),
                           "ОГОНЬ" if ready else "%.1f" % p.cool)
-        self.round_button(AMMO_AT, 40, ((130, 130, 110), (50, 130, 170), (190, 100, 40))[b.ammo], True, 0,
+        self.round_button(AMMO_AT, 34, ((130, 130, 110), (50, 130, 170), (190, 100, 40))[b.ammo], True, 0,
                           ("обыч.", "брон.", "фугас")[b.ammo], str(b.stock[b.ammo]))
         if p.drum:
             self.drum_icons(p.loaded or (p.drum if ready else 0), p.drum)
@@ -6447,21 +6593,19 @@ class Game:
                     b = self.battle
                     if e.key == pygame.K_SPACE:
                         self.shoot()
-                    elif e.key == pygame.K_f:
-                        b.medkit()
-                    elif e.key == pygame.K_e:
-                        b.use_extra()
                     elif e.key == pygame.K_q:
                         b.next_ammo()
-                    elif e.key == pygame.K_r:
-                        b.repair()
+                    elif e.key in (pygame.K_r, pygame.K_f, pygame.K_e):
+                        n = (pygame.K_r, pygame.K_f, pygame.K_e).index(e.key)
+                        if n < len(b.gear):
+                            b.use_gear(b.gear[n])
 
     def controls(self):
         move, aim = [0.0, 0.0], None
         for f in self.fingers.values():
             dx, dy = f["pos"][0] - f["start"][0], f["pos"][1] - f["start"][1]
             d = math.hypot(dx, dy)
-            if f["role"] == "move" and d > 6:
+            if f["role"] == "move" and d > 12:
                 k = min(1, d / 52) / d
                 move = [dx * k, dy * k]
             elif f["role"] == "aim" and d > 30:
@@ -6729,12 +6873,33 @@ class Game:
 
     def tab_gear(self, spec, have):
         s, save = self.canvas, self.save
-        self.text(s, "Всегда с собой: РЕМ (модули) и АПТ (экипаж)", 24, (322, 116))
-        self.text(s, "Третий слот на выбор, для всех танков:", 26, (322, 152), (240, 214, 90))
-        for n, (key, (name, about, _)) in enumerate(EXTRAS.items()):
-            if self.button((96, 178 + n * 90, 450, 78), name, 34, save["extra"] == key, sub=about):
-                save["extra"] = key
+        chosen = save["gear"]
+        self.text(s, "Снаряжение: выбрано %d из %d" % (len(chosen), GEAR_SLOTS), 28, (322, 112), (240, 214, 90))
+        self.text(s, "Цена в серебре за применение; «весь бой» платится в начале боя", 18, (322, 136),
+                  (190, 200, 180), maxw=620)
+        keys = list(GEAR)
+        for n, key in enumerate(keys[self.gear_page * 10:self.gear_page * 10 + 10]):
+            name, _, price, cool, about = GEAR[key]
+            r = pygame.Rect(8 + n % 2 * 318, 152 + n // 2 * 57, 312, 53)
+            on = key in chosen
+            pygame.draw.rect(s, (150, 116, 44) if on else (58, 72, 58), r, border_radius=9)
+            pygame.draw.rect(s, (240, 214, 90) if on else (130, 140, 120), r, 2, border_radius=9)
+            self.text(s, name, 23, (r.x + 10, r.y + 16), anchor="midleft", maxw=236)
+            self.text(s, str(price), 23, (r.right - 10, r.y + 16), (210, 225, 240), "midright")
+            self.text(s, about, 17, (r.x + 10, r.y + 39), (222, 222, 205), "midleft",
+                      maxw=214 if not cool else 292)
+            if not cool:
+                self.text(s, "весь бой", 17, (r.right - 10, r.y + 39), (150, 220, 150), "midright", maxw=80)
+            if any(r.collidepoint(c) for c in self.clicked):
+                self.clicked = []
+                if on:
+                    chosen.remove(key)
+                else:
+                    del chosen[:max(0, len(chosen) - GEAR_SLOTS + 1)]
+                    chosen.append(key)
                 store_save()
+        if self.button((222, 438, 200, 36), "Ещё >" if self.gear_page == 0 else "< Назад", 24):
+            self.gear_page = 1 - self.gear_page
 
     def tab_ammo(self, spec, have):
         s, save, tid = self.canvas, self.save, spec["id"]
@@ -7771,7 +7936,7 @@ class Game:
             self.discs[key] = img
         return img
 
-    def round_button(self, pos, radius, color, ready, frac, label, sub=None):
+    def round_button(self, pos, radius, color, ready, frac, label, sub=None, size=None):
         col = color if ready else (86, 84, 80)
         self.canvas.blit(self.disc(radius, col, 190), (pos[0] - radius, pos[1] - radius))
         if 0 < frac < 1:
@@ -7779,10 +7944,10 @@ class Game:
                             (pos[0] - radius, pos[1] - radius, radius * 2, radius * 2),
                             math.pi / 2 - math.tau * frac, math.pi / 2, 6)
         if sub:
-            self.text(self.canvas, label, 24, (pos[0], pos[1] - 9))
-            self.text(self.canvas, sub, 22, (pos[0], pos[1] + 13))
+            self.text(self.canvas, label, size or 22, (pos[0], pos[1] - 8), maxw=radius * 2 - 6)
+            self.text(self.canvas, sub, size or 21, (pos[0], pos[1] + 11))
         else:
-            self.text(self.canvas, label, 30 if radius > 55 else 24, pos)
+            self.text(self.canvas, label, size or (30 if radius > 50 else 22), pos, maxw=radius * 2 - 6)
 
     def drum_icons(self, loaded, size):
         """снаряды в барабане значками над кнопкой огня"""
@@ -7799,44 +7964,54 @@ class Game:
     def touch_ui(self):
         s, b = self.canvas, self.battle
         p = b.player
+        sx, sy = STICK_AT  # неподвижный джойстик и его рукоятка
+        dx = dy = 0.0
         for f in self.fingers.values():
-            if f["role"] in ("move", "aim"):
-                sx, sy = f["start"]
+            if f["role"] == "move":
                 dx, dy = f["pos"][0] - sx, f["pos"][1] - sy
-                d = math.hypot(dx, dy)
-                k = min(1, 65 / d) if d else 0
-                pygame.draw.circle(s, (230, 230, 220), (int(sx), int(sy)), 65, 3)
-                s.blit(self.disc(28, (210, 210, 200), 160), (int(sx + dx * k) - 28, int(sy + dy * k) - 28))
+            elif f["role"] == "aim" and f["moved"]:
+                ax, ay = f["start"]
+                k = min(1, 50 / (math.hypot(f["pos"][0] - ax, f["pos"][1] - ay) or 1))
+                pygame.draw.circle(s, (230, 230, 220), (int(ax), int(ay)), 50, 2)
+                s.blit(self.disc(20, (210, 210, 200), 150), (int(ax + (f["pos"][0] - ax) * k) - 20,
+                                                            int(ay + (f["pos"][1] - ay) * k) - 20))
+        d = math.hypot(dx, dy)
+        k = min(1, STICK_R / d) if d else 0
+        pygame.draw.circle(s, (230, 230, 220), STICK_AT, STICK_R, 3)
+        s.blit(self.disc(30, (210, 210, 200), 160), (int(sx + dx * k) - 30, int(sy + dy * k) - 30))
         ready = p.cool <= 0
-        self.round_button(FIRE_AT, 62, (200, 80, 50), ready, 1 - p.cool / max(p.total, 0.1),
+        self.round_button(FIRE_AT, 56, (200, 80, 50), ready, 1 - p.cool / max(p.total, 0.1),
                           "ОГОНЬ" if ready else "%.1f" % p.cool)
         if p.drum:
             self.drum_icons(p.loaded or (p.drum if ready else 0), p.drum)
         if p.spec["kind"] == "a":
-            self.round_button(SIGHT_AT, 42, (60, 130, 170), True, 0, "ПРИЦЕЛ")
+            self.round_button(SIGHT_AT, 34, (60, 130, 170), True, 0, "ПРИЦЕЛ", size=18)
         elif p.spec.get("double"):
-            self.round_button(SIGHT_AT, 42, (190, 100, 40) if p.salvo else (60, 130, 170), True, 0,
+            self.round_button(SIGHT_AT, 34, (190, 100, 40) if p.salvo else (60, 130, 170), True, 0,
                               "залп" if p.salvo else "по 1")
             for i, left in enumerate(p.guns):  # перезарядка каждого ствола
                 x, y = SIGHT_AT[0] - 46 + i * 48, SIGHT_AT[1] - 70
                 pygame.draw.rect(self.canvas, (50, 160, 80) if left <= 0 else (70, 60, 50), (x, y, 44, 22),
                                  border_radius=5)
                 self.text(self.canvas, "ОК" if left <= 0 else "%.1f" % left, 20, (x + 22, y + 11))
-        for pos, keys, cool, label in ((KIT_AT, PARTS, b.kit_cool, "РЕМ"), (MED_AT, CREWMEN, b.med_cool, "АПТ")):
-            need = any(p.state[k] for k in keys)
-            self.round_button(pos, 42, (70, 150, 90) if need else (100, 112, 100), cool <= 0, 1 - cool / 30, label,
-                              None if cool <= 0 else "%d" % math.ceil(cool))
-        self.round_button(EXT_AT, 40, (220, 90, 40) if p.burning > 0 else (100, 112, 100), p.ext_cool <= 0,
-                          1 - p.ext_cool / 30, "ОГН", None if p.ext_cool <= 0 else "%d" % math.ceil(p.ext_cool))
         if b.mode == "revive":
-            self.round_button(SKILL_AT, 40, (60, 120, 200), p.skill_cool <= 0,
+            self.round_button(SKILL_AT, 34, (60, 120, 200), p.skill_cool <= 0,
                               1 - max(0, p.skill_cool) / SKILLS[p.skill], p.skill,
-                              None if p.skill_cool <= 0 else "%d" % math.ceil(p.skill_cool))
-        self.round_button(AMMO_AT, 40, ((130, 130, 110), (50, 130, 170), (190, 100, 40))[b.ammo], True, 0,
+                              None if p.skill_cool <= 0 else "%d" % math.ceil(p.skill_cool), size=18)
+        self.round_button(AMMO_AT, 34, ((130, 130, 110), (50, 130, 170), (190, 100, 40))[b.ammo], True, 0,
                           ("обыч.", "брон.", "фугас")[b.ammo], str(b.stock[b.ammo]))
-        if b.extra != "ration":
-            self.round_button(EXTRA_AT, 40, (150, 110, 170), b.extra_cool <= 0, 1 - b.extra_cool / 45,
-                              EXTRAS[b.extra][2], None if b.extra_cool <= 0 else "%d" % math.ceil(b.extra_cool))
+        slot = 0
+        for key in b.gear:
+            _, label, price, cool, _ = GEAR[key]
+            if not cool:
+                continue
+            left = b.gear_cool[key]
+            ready = left <= 0 and b.save["silver"] >= price
+            color = (220, 90, 40) if key in ("ext", "auto") and p.burning > 0 else \
+                (70, 150, 90) if key not in ("ext", "auto") and b.gear_need_damage(key) else (112, 100, 140)
+            self.round_button(GEAR_AT[slot], 30, color, ready, 1 - left / cool, label,
+                              None if left <= 0 else "%d" % math.ceil(left), size=17)
+            slot += 1
 
     def intro_frame(self, dt):
         """составы команд, потом отсчёт; бой и его таймер в это время стоят"""
@@ -7917,6 +8092,8 @@ class Game:
                  ("Серебро: +%d     Золото: +%d" % (b.got_silver, b.got_gold), (220, 225, 230))]
         if b.ap_spent:
             right.append(("Бронебойные снаряды: -%d серебра" % b.ap_spent, (240, 150, 120)))
+        if b.gear_spent:
+            right.append(("Снаряжение: -%d серебра" % b.gear_spent, (240, 150, 120)))
         if b.new_quests or b.new_levels:
             right.append(("Задания: выполнено %d, уровней пасса +%d" % (b.new_quests, b.new_levels), (140, 210, 250)))
         if b.daily:
