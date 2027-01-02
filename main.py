@@ -25,6 +25,7 @@ import zlib
 # Если картинка отображается криво или касания мимо кнопок, поставьте False.
 FAST_SCREEN = True
 
+os.environ["SDL_RENDER_SCALE_QUALITY"] = "1"  # сглаживать при растягивании на экран телефона
 os.environ["SDL_TOUCH_MOUSE_EVENTS"] = "0"
 os.environ["SDL_MOUSE_TOUCH_EVENTS"] = "0"
 os.environ["SDL_IOS_ORIENTATIONS"] = "LandscapeLeft LandscapeRight"
@@ -1180,10 +1181,104 @@ def make_logo(size):
     return img if size == 512 else pygame.transform.smoothscale(img, (size, size))
 
 
-# товары магазина: ключ, название, описание, цена в золоте
-GOODS = (("chest", "Сундук", "серебро и шанс на танк", 100), ("big", "Большой сундук", "больше наград и золото", 400),
-         ("silver", "Мешок серебра", "20000 серебра", 50), ("pack", "Склад серебра", "100000 серебра", 220),
-         ("free", "Свободный опыт", "2000 свободного опыта", 80), ("double", "Двойной опыт", "на 5 боёв", 150))
+# магазин товаров: (раздел, название)
+SHOP_CATS = (("supply", "Припасы"), ("boost", "Усилители"), ("chests", "Сундуки"), ("silver", "Серебро"),
+             ("xp", "Опыт"), ("camo", "Окраски"), ("avatars", "Аватарки"), ("bgs", "Фоны"))
+# наборы (сколько, цена в золоте): чем больше набор, тем выгоднее
+SILVER_PACKS = ((10000, 20), (20000, 38), (50000, 90), (100000, 170), (250000, 400), (500000, 750),
+                (1000000, 1400), (2500000, 3200))
+FREE_PACKS = ((500, 8), (1000, 15), (2000, 28), (5000, 65), (10000, 120), (20000, 220), (50000, 500))
+TANK_PACKS = ((1000, 6), (5000, 28), (10000, 50), (25000, 115))  # дешевле свободного: только на один танк
+# усилитель: (ключ в сохранении, название, наборы (боёв, цена))
+BOOSTERS = (("double_xp", "Двойной опыт", ((1, 12), (5, 50), (10, 90), (25, 200), (50, 350))),
+            ("boost_silver", "Двойное серебро", ((1, 15), (5, 60), (10, 110), (25, 250), (50, 450))),
+            ("boost_free", "Двойной свободный опыт", ((1, 8), (5, 35), (10, 60))),
+            ("triple_xp", "Тройной опыт", ((1, 20), (5, 80))))
+SHOP_AREA = pygame.Rect(0, 118, W, H - 118)  # прокручиваемая часть магазина
+MONEY_NAMES = {"gold": "%d зол.", "silver": "%d сер.", "tokens": "%d жет."}
+MONEY_COLORS = {"gold": (150, 118, 40), "silver": (92, 104, 118), "tokens": (60, 112, 128)}
+
+
+def in_silver(gold):  # та же цена серебром и жетонами
+    return gold * 300
+
+
+def in_tokens(gold):
+    return gold * 2
+
+
+SUPPLY_PACK = 10  # припасы продаются по десять штук со скидкой 20%
+
+
+# скорость снаряда по виду танка (единиц в секунду; 1 единица на экране характеристик = 0.4 м)
+SHELL_SPEEDS = {"l": 2000, "w": 2000, "m": 1900, "h": 1800, "t": 2200, "a": 1600}
+
+
+def shell_speed(spec):
+    return 1400 if spec.get("splash") else SHELL_SPEEDS[spec["kind"]]
+
+
+def arty_flight(d):
+    """сколько секунд летит навесной снаряд арты"""
+    return 0.4 + d / 4500
+
+
+def open_many(save, rank, count):
+    """несколько сундуков сразу, серебро, золото и опыт складываются в одну строку"""
+    before = save["silver"], save["gold"], save["free_xp"], save["tank_xp"].get(save["tank_id"], 0)
+    lines = []
+    for _ in range(count):
+        lines += [line for line in open_chest(save, rank) if not line.startswith("+")]
+    lines.sort(key=lambda line: not line.startswith("ТАНК"))  # танки показываются первыми
+    silver, gold, free = save["silver"] - before[0], save["gold"] - before[1], save["free_xp"] - before[2]
+    xp = save["tank_xp"].get(save["tank_id"], 0) - before[3]
+    total = ["+%d серебра" % silver]
+    if gold:
+        total.append("+%d золота" % gold)
+    if free:
+        total.append("+%d свободного опыта" % free)
+    if xp:
+        total.append("+%d опыта на %s" % (xp, CLASSES[BY_ID[save["tank_id"]]]["name"]))
+    return total + lines
+
+
+def locked_looks(save):
+    """всё оформление, которого у игрока ещё нет"""
+    out = [("avatars", n) for n in range(len(AVATARS)) if not has_look(save, "avatars", n)]
+    out += [("bgs", n) for n in range(len(BACKDROPS)) if not has_look(save, "bgs", n)]
+    return out + [("camos", n) for n, have in enumerate(save["camos"]) if not have]
+
+
+def themed_chest(save, kind):
+    if kind == "silver":
+        n = random.randrange(15000, 60001, 500)
+        save["silver"] += n
+        return ["+%d серебра" % n]
+    if kind == "xp":
+        n = random.randrange(1500, 6001, 50)
+        save["free_xp"] += n
+        return ["+%d свободного опыта" % n]
+    if kind == "look":
+        pool = locked_looks(save)
+        group, n = random.choice(pool)
+        if group == "camos":
+            save["camos"][n] = True
+            return ["Окраска: " + CAMOS[n][0]]
+        save[group].append(n)
+        names = AVATARS if group == "avatars" else BACKDROPS
+        return ["%s: %s!" % ("Аватарка" if group == "avatars" else "Фон профиля", names[n][0])]
+    if kind == "tank":
+        pool = [c for c in CLASSES if c["cat"] and c["id"] not in save["garage"]]
+        if pool and random.random() < 0.35:
+            return [give_tank(save, random.choice(pool)["id"])]
+        save["silver"] += 150000
+        return ["+150000 серебра"]
+    got = {}
+    for _ in range(15):
+        key = random.choice(list(GEAR))
+        got[key] = got.get(key, 0) + 1
+        save["stock"][key] = save["stock"].get(key, 0) + 1
+    return ["%s ×%d" % (GEAR[key][0], n) for key, n in sorted(got.items(), key=lambda kv: -kv[1])]
 
 
 def open_chest(save, rank=0):
@@ -1319,7 +1414,7 @@ def camo_pattern(index, size, base):
     return pygame.transform.smoothscale(img, (size, size))
 
 
-def paint_camo(surf, index, color, tone):
+def paint_camo(surf, index, color, tone, zoom=1):
     """накладывает рисунок только на крашеные части, гусеницы и контуры остаются"""
     size = surf.get_width()
     for k in (1.0, 0.68, 0.5):
@@ -1327,7 +1422,8 @@ def paint_camo(surf, index, color, tone):
         mask = pygame.mask.from_threshold(surf, body, (2, 2, 2, 255))
         if not mask.count():
             continue
-        sheet = camo_pattern(index, size, color)
+        sheet = camo_pattern(index, size // zoom, color)
+        sheet = pygame.transform.scale(sheet, (size, size))
         level = int(clamp(255 * k * tone, 0, 255))
         sheet.fill((level, level, level), special_flags=pygame.BLEND_RGB_MULT)
         mask.to_surface(surf, setsurface=sheet, unsetcolor=None)
@@ -1528,7 +1624,8 @@ def upgrade_save(old=None):
                 best_dmg=0, best_kills=0, best_wave=0, boss_kills=0, camos=[], awards=[],
                 tank_id="ms1", garage=[], researched=[], mods={}, tank_xp={}, equip={}, equip_owned={},
                 crew={}, daily={}, res_mods={}, moe={}, marks={}, chests=0, spotted=0, q={}, gear=list(DEFAULT_GEAR),
-                load={}, owned_mods={}, away={}, avatar=0, bg=0, avatars=[], bgs=[], tstats={})
+                load={}, owned_mods={}, away={}, avatar=0, bg=0, avatars=[], bgs=[], tstats={}, stock={},
+                double_xp=0, triple_xp=0, boost_silver=0, boost_free=0, tokens=30)
     data.update(old or {})
     data["gear"] = [k for k in data["gear"] if k in GEAR][:GEAR_SLOTS]
     if "st" not in data:  # раньше рекорды считались со всех режимов: начинаем заново
@@ -2215,23 +2312,23 @@ def add_features(g, put, theme, density):
     """деревни, гряды скал, леса, озёра, река с бродами и дороги (всё зеркально для обеих команд)"""
     pool = list(theme.get("features", FEATURES))
     random.shuffle(pool)
-    chosen = pool[:max(2, int(5 * density))]
+    chosen = pool[:max(2, int(3 * density))]
     half = ROWS // 2
     if "river" in chosen:  # река поперёк карты, через неё несколько бродов
         phase, amp = random.uniform(2.0, 4.5), random.randint(3, 6)
-        fords = [random.randrange(8, 20), random.randrange(26, 38), COLS // 2 - 1]
+        fords = [random.randrange(8, 20), random.randrange(26, 38), COLS // 2 - 2]
         for c in range(1, COLS // 2):
             r = half - 1 + int(round(amp * math.sin((c - COLS / 2) / COLS * math.tau * phase / 2)))
-            ford = any(f <= c < f + 4 for f in fords)
+            ford = any(f <= c < f + 7 for f in fords)
             for dr in (0, 1):
                 put(c, r + dr, ROAD if ford else WATER)
     for name in chosen:
-        for _ in range({"village": 3, "ridge": 3, "forest": 3, "lake": 2, "river": 0}[name]):
+        for _ in range({"village": 2, "ridge": 2, "forest": 2, "lake": 1, "river": 0}[name]):
             c, r = random.randrange(8, COLS - 8), random.randrange(6, half - 3)
             if name == "village":
                 for bx in range(-1, 2):
                     for by in range(-1, 2):
-                        if random.random() < 0.55:
+                        if random.random() < 0.35:
                             x, y = c + bx * 5 + random.randint(0, 1), r + by * 4
                             w, h = random.randint(2, 3), 2
                             for dx in range(w):
@@ -2241,8 +2338,8 @@ def add_features(g, put, theme, density):
                                 put(x + w, y + random.randrange(h), CRATE)
             elif name == "ridge":
                 dc, dr = random.choice(((1, 0), (0, 1), (1, 1), (1, -1)))
-                length = random.randint(9, 15)
-                gap = random.randrange(3, length - 3)
+                length = random.randint(7, 11)
+                gap = random.randrange(2, length - 3)
                 for i in range(length):
                     if not gap <= i < gap + 3:  # проход в гряде
                         put(c + dc * i, r + dr * i, ROCK)
@@ -2283,7 +2380,8 @@ def make_map(theme, density=1.0):
                 g[ROWS - 1 - r][COLS - 1 - c] = t
 
         for kind, count, size in theme["gen"]:
-            for _ in range(int(count * density * 6)):
+            many = 3.5 if kind == BUSH else 2  # кустов больше: они прячут, но не загораживают проезд
+            for _ in range(int(count * density * many)):
                 c, r = random.randrange(2, COLS - 2), random.randrange(2, ROWS // 2 + 1)
                 for _ in range(random.randint(2, size)):
                     put(c, r, kind)
@@ -2571,7 +2669,45 @@ for _shape, _names, _score in LOOK_TABLE:
         LOOKS[_name], BEAUTY[_name] = _shape, _score
 
 
-def make_sprites(spec, color, marks=0):
+def smooth_zoom(img, zoom):
+    return pygame.transform.smoothscale(img, (max(1, int(img.get_width() * zoom)), max(1, int(img.get_height() * zoom))))
+
+
+class BigPen:
+    """рисует в увеличенном в k раз виде; после уменьшения линии получаются ровными и сглаженными"""
+
+    def __init__(self, k):
+        self.k = k
+
+    def _pt(self, p):
+        return (p[0] * self.k, p[1] * self.k)
+
+    def _rect(self, r):
+        return pygame.Rect([int(v * self.k) for v in r])
+
+    def polygon(self, surf, color, pts, width=0):
+        pygame.draw.polygon(surf, color, [self._pt(p) for p in pts], width * self.k)
+
+    def circle(self, surf, color, pos, rad, width=0):
+        pygame.draw.circle(surf, color, self._pt(pos), rad * self.k, width * self.k)
+
+    def rect(self, surf, color, r, width=0, border_radius=0):
+        pygame.draw.rect(surf, color, self._rect(r), width * self.k, border_radius=border_radius * self.k)
+
+    def ellipse(self, surf, color, r, width=0):
+        pygame.draw.ellipse(surf, color, self._rect(r), width * self.k)
+
+    def line(self, surf, color, a, b, width=1):
+        pygame.draw.line(surf, color, self._pt(a), self._pt(b), width * self.k)
+
+    def lines(self, surf, color, closed, pts, width=1):
+        pts = [self._pt(p) for p in pts]
+        pygame.draw.lines(surf, color, closed, pts, width * self.k)
+        for p in pts:  # без щербин на изломах
+            pygame.draw.circle(surf, color, p, width * self.k // 2)
+
+
+def make_sprites(spec, color, marks=0, scale=1):
     """вид сверху по приметам настоящей машины: корпус и отдельно то, что поворачивается с орудием"""
     rng = random.Random(zlib.crc32(("%s %s" % (spec["id"], spec["name"])).encode("utf-8")))
     camo = color[3] if len(color) > 3 else 0
@@ -2581,10 +2717,12 @@ def make_sprites(spec, color, marks=0):
     ink, black, steel = (30, 30, 28), (42, 42, 40), (84, 84, 78)
     r, nation, kind = spec["r"], spec["nation"], spec["kind"]
     look = LOOKS.get(spec["name"]) or LOOKS["ИС" if kind == "h" else "Т-34"]
-    d, extra = pygame.draw, look["extra"]
+    fine = 2 if scale > 1 else 3  # во сколько раз крупнее рисуется перед уменьшением
+    k = scale * fine
+    d, extra = BigPen(k), look["extra"]
     size = int(r * 6.0)
     cx = cy = size // 2
-    hull, tur = pygame.Surface((size, size), pygame.SRCALPHA), pygame.Surface((size, size), pygame.SRCALPHA)
+    hull, tur = pygame.Surface((size * k, size * k), pygame.SRCALPHA), pygame.Surface((size * k, size * k), pygame.SRCALPHA)
     u = lambda v: int(round(v * r))
     length, width = u(look["length"]), u(look["width"])
     front, back = cx + length // 2 + 2, cx - length // 2
@@ -2657,10 +2795,11 @@ def make_sprites(spec, color, marks=0):
         if "fenders" in extra or "wide" in extra:  # надгусеничные полки
             box(hull, dark, back, cy + s * (width // 2) - track // 2 + (track - 5 if s > 0 else 0), length - u(.1), 5)
         if "skirts" in extra or "schurzen" in extra:  # бортовые экраны
-            y = cy + s * (width // 2 + track // 2) - (3 if s > 0 else 4)
-            gap = 3 if "schurzen" in extra else 0
-            for x in range(back + 2, front - u(.4), u(.5)):
-                box(hull, dark, x, y - (2 if s < 0 else 0), u(.5) - gap, 7)
+            y = cy + s * (width // 2 + track // 2) - (4 if s > 0 else 0)
+            x0, x1 = back + 2, front - u(.4)
+            box(hull, dark, x0, y, x1 - x0, 4, 1)
+            for n in range(1, 4):
+                d.line(hull, ink, (x0 + (x1 - x0) * n // 4, y), (x0 + (x1 - x0) * n // 4, y + 3), 1)
         if "cyl" in extra:  # баки и ящики на полках
             y = cy + s * (width // 2)
             box(hull, shade(color, .8), back + u(.1), y - 4, u(.62), 8, 4)
@@ -2830,16 +2969,17 @@ def make_sprites(spec, color, marks=0):
             disc(tur, light, (tx - rad // 2, cy + side * rad // 2), max(3, u(.22)))
         if "mg" in extra:
             x, y = tx - rad // 5, cy - side * rad // 2
-            d.line(tur, black, (x, y), (x + u(.55), y - side * u(.06)), 3)
+            d.line(tur, black, (x, y), (x + u(.55), y), 3)
         if "tail" in extra and turret in ("round", "tiny"):
             box(tur, dark, tx - rad - u(.16), cy - rad // 2, u(.2), rad, 3)
-        d.line(tur, ink, (tx - rad * 2 // 3, cy - side * rad // 2), (tx - rad - u(.45), cy - side * rad), 1)
     for n in range(marks):
-        draw_symbol(tur, nation, start + barrel - u(.35) - 3 - n * 9, cy, 4)
+        draw_symbol(tur, nation, (start + barrel - u(.35) - 3 - n * 9) * k, cy * k, 4 * k)
     if camo:
-        paint_camo(hull, camo, color, tone)
-        paint_camo(tur, camo, color, tone)
-    return hull.convert_alpha(), tur.convert_alpha()
+        paint_camo(hull, camo, color, tone, k)
+        paint_camo(tur, camo, color, tone, k)
+    small = (size * scale, size * scale)
+    return (pygame.transform.smoothscale(hull, small).convert_alpha(),
+            pygame.transform.smoothscale(tur, small).convert_alpha())
 
 
 def draw_drop(surf, x, y, r, color=(225, 60, 45)):
@@ -3189,7 +3329,7 @@ class Battle:
         self.path_budget = 1
         self.result = None
         self.reason = ""
-        self.got_xp = self.got_silver = self.got_free = 0
+        self.got_xp = self.got_silver = self.got_free = self.got_tokens = 0
         self.daily = False
         self.new_awards = []
         self.got_gold = 0
@@ -3385,7 +3525,7 @@ class Battle:
             elif kind == 2:
                 blast = blast + 70
             self.shake = 0.3
-        flight = 1.3 + d / 1800
+        flight = arty_flight(d)
         self.lobs.append([x, y, flight, flight, t, dmg, blast, t.x, t.y])
         a = math.atan2(y - t.y, x - t.x)
         t.turret = t.angle = a  # орудие смотрит туда, куда стреляет
@@ -3547,7 +3687,9 @@ class Battle:
         if self.tile_at(mx, my) in (ROCK, HOUSE):
             mx, my = t.x, t.y
         arty = t.spec["kind"] == "a"
-        speed = (700 if arty or t.spec.get("splash") else 900) * (1 + t.perk("shellspeed"))
+        speed = shell_speed(t.spec) * (1 + t.perk("shellspeed"))
+        # дальность прежняя: быстрый снаряд летит меньше по времени
+        life = (700 if arty or t.spec.get("splash") else 900) / shell_speed(t.spec)
         splash = t.spec.get("splash", 0) + t.perk("shrapnel")
         dmg = t.dmg * (0.75 if "doublet" in t.perks else 1.0)
         if kind == 1:
@@ -3558,7 +3700,7 @@ class Battle:
             splash = 0 if kind == 1 else splash + t.spec["blast"] * (0.5 if kind == 0 else 0.4)
         if blast:  # взрывной снаряд «Инферно»
             kind, splash, dmg = 2, splash + 120, t.dmg * 2
-        self.shells.append([mx, my, math.cos(a) * speed, math.sin(a) * speed, t, 1.0, kind, dmg, splash])
+        self.shells.append([mx, my, math.cos(a) * speed, math.sin(a) * speed, t, life, kind, dmg, splash])
         self.burst(mx, my, 6, (255, 214, 120), 180, 0.2)
         self.sound("shot", self.volume_at(t.x, t.y))
         if t.player:
@@ -3575,7 +3717,7 @@ class Battle:
 
     def lead_angle(self, p, e):
         """упреждение: снаряд летит не мгновенно"""
-        lead = math.hypot(e.x - p.x, e.y - p.y) / (900 * (1 + p.perk('shellspeed')))
+        lead = math.hypot(e.x - p.x, e.y - p.y) / (shell_speed(p.spec) * (1 + p.perk('shellspeed')))
         return math.atan2(e.y + math.sin(e.angle) * e.v * lead - p.y, e.x + math.cos(e.angle) * e.v * lead - p.x)
 
     def assist(self, p, aim):
@@ -3882,6 +4024,10 @@ class Battle:
                 p.dmg *= 1.05
 
     def pay(self, key):
+        stock = self.save["stock"]
+        if stock.get(key, 0) > 0:  # сначала расходуется купленный запас
+            stock[key] -= 1
+            return True
         price = GEAR[key][2]
         if self.save["silver"] < price:
             return False
@@ -4063,11 +4209,13 @@ class Battle:
         for s in self.shells:
             s[5] -= dt
             dead = s[5] <= 0
-            for _ in range(3):
+            # мелкими шагами, чтобы быстрый снаряд не проскочил сквозь танк или стену
+            steps = int(math.hypot(s[2], s[3]) * dt / 14) + 1
+            for _ in range(steps):
                 if dead:
                     break
-                s[0] += s[2] * dt / 3
-                s[1] += s[3] * dt / 3
+                s[0] += s[2] * dt / steps
+                s[1] += s[3] * dt / steps
                 tile = self.tile_at(s[0], s[1])
                 if tile in WALLS:
                     dead = True
@@ -4075,7 +4223,7 @@ class Battle:
                     if tile == CRATE:
                         self.hit_crate(int(s[0] // TILE), int(s[1] // TILE))
                     if s[8]:
-                        self.explode(s[0] - s[2] * 0.02, s[1] - s[3] * 0.02, s[8], s[7] * 0.6, s[4])
+                        self.explode(s[0] - s[2] * 0.009, s[1] - s[3] * 0.009, s[8], s[7] * 0.6, s[4])
                     break
                 for t in self.tanks:
                     if abs(t.x - s[0]) < t.r and abs(t.y - s[1]) < t.r and t is not s[4] \
@@ -4636,14 +4784,24 @@ class Battle:
             boost *= 2
         self.got_gold = (WIN_GOLD if win else 0) + (5 if self.daily else 0)
         save["gold"] += self.got_gold
-        if save.get("double_xp", 0) > 0:  # купленный в магазине двойной опыт
-            save["double_xp"] -= 1
-            boost *= 2
+        self.got_tokens = (6 if win else 3) + min(5, p.kills)  # жетоны: вторая валюта магазина
+        save["tokens"] += self.got_tokens
+        for field, times in (("triple_xp", 3), ("double_xp", 2)):  # купленные усилители опыта не складываются
+            if save.get(field, 0) > 0:
+                save[field] -= 1
+                boost *= times
+                break
         xp = int(xp * boost)
         silver = int(silver * (1 + 0.2 * (self.tier - 1)))
         bonus = CAT_BONUS[p.spec["cat"]]
         silver = int(silver * bonus)
         self.got_xp, self.got_silver, self.got_free = xp, silver, int(xp * bonus / 3)
+        if save["boost_silver"] > 0:
+            save["boost_silver"] -= 1
+            self.got_silver = silver = silver * 2
+        if save["boost_free"] > 0:
+            save["boost_free"] -= 1
+            self.got_free *= 2
         self.update_marks()
         save["silver"] += silver
         save["tank_xp"][self.tid] = save["tank_xp"].get(self.tid, 0) + xp
@@ -5937,6 +6095,42 @@ TRANSLATIONS = """
 чинит орудие, башню и боеукладку~repairs gun, turret and ammo rack~лагодить гармату, башту й боєукладку~repariert Kanone, Turm und Munitionslager~répare canon, tourelle et râtelier~repara cañón, torreta y munición~conserta canhão, torre e munição~naprawia działo, wieżę i amunicję
 лечит командира и наводчика~heals commander and gunner~лікує командира й навідника~heilt Kommandant und Richtschütze~soigne le chef et le tireur~cura al comandante y al artillero~cura o comandante e o artilheiro~leczy dowódcę i celowniczego
 тушит и 15 секунд не даёт загореться~puts out fire and prevents it for 15 seconds~гасить і 15 секунд не дає загорітися~löscht und schützt 15 Sekunden~éteint et protège 15 secondes~apaga y protege 15 segundos~apaga e protege por 15 segundos~gasi i chroni przez 15 sekund
+Сундуки~Chests~Скрині~Kisten~Coffres~Cofres~Baús~Skrzynie
+Серебро~Silver~Срібло~Silber~Argent~Plata~Prata~Srebro
+Опыт~XP~Досвід~EP~XP~XP~XP~XP
+Усилители~Boosters~Підсилювачі~Booster~Boosters~Potenciadores~Reforços~Dopalacze
+Припасы~Supplies~Припаси~Vorräte~Réserves~Suministros~Suprimentos~Zapasy
+Окраски~Camos~Забарвлення~Tarnungen~Camouflages~Camuflajes~Camuflagens~Kamuflaże
+Аватарки~Avatars~Аватарки~Avatare~Avatars~Avatares~Avatares~Awatary
+Фоны~Backgrounds~Фони~Hintergründe~Fonds~Fondos~Fundos~Tła
+Серебряный сундук~Silver chest~Срібна скриня~Silberkiste~Coffre d'argent~Cofre de plata~Baú de prata~Srebrna skrzynia
+Сундук опыта~XP chest~Скриня досвіду~EP-Kiste~Coffre d'XP~Cofre de XP~Baú de XP~Skrzynia XP
+Гардеробный сундук~Wardrobe chest~Гардеробна скриня~Garderobenkiste~Coffre garde-robe~Cofre de vestuario~Baú de visual~Skrzynia stylu
+Сундук припасов~Supply chest~Скриня припасів~Vorratskiste~Coffre de réserves~Cofre de suministros~Baú de suprimentos~Skrzynia zapasów
+Танковый сундук~Tank chest~Танкова скриня~Panzerkiste~Coffre de chars~Cofre de tanques~Baú de tanques~Skrzynia czołgów
+от 15000 до 60000 серебра~15000 to 60000 silver~від 15000 до 60000 срібла~15000 bis 60000 Silber~de 15000 à 60000 argent~de 15000 a 60000 de plata~de 15000 a 60000 de prata~od 15000 do 60000 srebra
+от 1500 до 6000 свободного опыта~1500 to 6000 free XP~від 1500 до 6000 вільного досвіду~1500 bis 6000 freie EP~de 1500 à 6000 XP libre~de 1500 a 6000 de XP libre~de 1500 a 6000 de XP livre~od 1500 do 6000 wolnego XP
+новая аватарка, фон или окраска~new avatar, background or camo~нова аватарка, фон або забарвлення~neuer Avatar, Hintergrund oder Tarnung~nouvel avatar, fond ou camouflage~nuevo avatar, fondo o camuflaje~novo avatar, fundo ou camuflagem~nowy awatar, tło lub kamuflaż
+15 случайных предметов снаряжения~15 random consumables~15 випадкових предметів спорядження~15 zufällige Verbrauchsgüter~15 consommables au hasard~15 consumibles al azar~15 consumíveis aleatórios~15 losowych przedmiotów
+танк с шансом 35%%, иначе 150000 серебра~35%% tank, else 150000 silver~танк з шансом 35%%, інакше 150000 срібла~35%% Panzer, sonst 150000 Silber~35%% un char, sinon 150000 argent~35%% un tanque, si no 150000 plata~35%% um tanque, senão 150000 prata~35%% na czołg, inaczej 150000 srebra
+%d серебра за 1 золото~%d silver per 1 gold~%d срібла за 1 золото~%d Silber je 1 Gold~%d argent pour 1 or~%d de plata por 1 oro~%d de prata por 1 ouro~%d srebra za 1 złoto
+на любой танк~for any tank~на будь-який танк~für jeden Panzer~pour tout char~para cualquier tanque~para qualquer tanque~na dowolny czołg
++%d опыта танку~+%d tank XP~+%d досвіду танку~+%d Panzer-EP~+%d XP de char~+%d XP de tanque~+%d XP de tanque~+%d XP czołgu
+только на: %s~only for: %s~лише на: %s~nur für: %s~seulement : %s~solo para: %s~só para: %s~tylko na: %s
+Двойное серебро~Double silver~Подвійне срібло~Doppeltes Silber~Argent doublé~Plata doble~Prata em dobro~Podwójne srebro
+Двойной свободный опыт~Double free XP~Подвійний вільний досвід~Doppelte freie EP~XP libre doublé~XP libre doble~XP livre em dobro~Podwójne wolne XP
+Тройной опыт~Triple XP~Потрійний досвід~Dreifache EP~XP triplé~XP triple~XP triplo~Potrójne XP
+боёв в запасе: %d~battles stored: %d~боїв у запасі: %d~Gefechte übrig: %d~combats en réserve : %d~batallas guardadas: %d~batalhas guardadas: %d~bitwy w zapasie: %d
+в запасе: %d~in stock: %d~у запасі: %d~Vorrat: %d~en stock : %d~en reserva: %d~em estoque: %d~w zapasie: %d
+для всех танков~for all tanks~для всіх танків~für alle Panzer~pour tous les chars~para todos los tanques~para todos os tanques~dla wszystkich czołgów
+аватарка профиля~profile avatar~аватарка профілю~Profil-Avatar~avatar de profil~avatar de perfil~avatar do perfil~awatar profilu
+фон профиля~profile background~фон профілю~Profilhintergrund~fond de profil~fondo de perfil~fundo do perfil~tło profilu
+Куплено: %s~Bought: %s~Куплено: %s~Gekauft: %s~Acheté : %s~Comprado: %s~Comprado: %s~Kupiono: %s
+танки и товары~tanks and goods~танки й товари~Panzer und Waren~chars et articles~tanques y artículos~tanques e itens~czołgi i towary
+%s ×%d~%s ×%d~%s ×%d~%s ×%d~%s ×%d~%s ×%d~%s ×%d~%s ×%d
+Жетоны: %d~Tokens: %d~Жетони: %d~Marken: %d~Jetons : %d~Fichas: %d~Fichas: %d~Żetony: %d
+%d жет.~%d tok.~%d жет.~%d Mk.~%d jet.~%d fich.~%d fich.~%d żet.
+Скорость снаряда, м/с~Shell speed, m/s~Швидкість снаряда, м/с~Geschossgeschw., m/s~Vitesse obus, m/s~Vel. proyectil, m/s~Vel. projétil, m/s~Prędkość pocisku, m/s
 Продать~Sell~Продати~Verkaufen~Vendre~Vender~Vender~Sprzedaj
 Точно?~Sure?~Точно?~Sicher?~Sûr ?~¿Seguro?~Certeza?~Na pewno?
 Защита борта, %~Side armor, %~Захист борту, %~Seitenschutz, %~Blindage latéral, %~Blindaje lateral, %~Blindagem lateral, %~Pancerz bok, %
@@ -6081,7 +6275,7 @@ TRANSLATIONS = """
 Получено урона~Damage taken~Отримано шкоди~Erlittener Schaden~Dégâts subis~Daño recibido~Dano recebido~Otrzymane obrażenia
 Отбито бронёй~Damage blocked~Відбито бронею~Geblockter Schaden~Dégâts bloqués~Daño bloqueado~Dano bloqueado~Zablokowane
 Опыт танка: +%d     свободный: +%d~Tank XP: +%d     free: +%d~Досвід танка: +%d     вільний: +%d~Panzer-EP: +%d     frei: +%d~XP du char : +%d     libre : +%d~XP del carro: +%d     libre: +%d~XP do tanque: +%d     livre: +%d~PD czołgu: +%d     wolne: +%d
-Серебро: +%d     Золото: +%d~Silver: +%d     Gold: +%d~Срібло: +%d     Золото: +%d~Silber: +%d     Gold: +%d~Argent : +%d     Or : +%d~Plata: +%d     Oro: +%d~Prata: +%d     Ouro: +%d~Srebro: +%d     Złoto: +%d
+Серебро: +%d   Золото: +%d   Жетоны: +%d~Silver: +%d   Gold: +%d   Tokens: +%d~Срібло: +%d   Золото: +%d   Жетони: +%d~Silber: +%d   Gold: +%d   Marken: +%d~Argent : +%d   Or : +%d   Jetons : +%d~Plata: +%d   Oro: +%d   Fichas: +%d~Prata: +%d   Ouro: +%d   Fichas: +%d~Srebro: +%d   Złoto: +%d   Żetony: +%d
 Бронебойные снаряды: -%d серебра~AP shells: -%d silver~Бронебійні снаряди: -%d срібла~Panzergranaten: -%d Silber~Obus perforants : -%d argent~Perforantes: -%d plata~Perfurantes: -%d prata~Pociski ppanc: -%d srebra
 Задания: выполнено %d, уровней пасса +%d~Missions done: %d, pass levels +%d~Завдань виконано: %d, рівнів пропуску +%d~Aufträge: %d, Passstufen +%d~Missions : %d, niveaux du passe +%d~Misiones: %d, niveles de pase +%d~Missões: %d, níveis do passe +%d~Zadania: %d, poziomy karnetu +%d
 Первая победа дня: опыт x2~First win of the day: XP x2~Перша перемога дня: досвід x2~Erster Tagessieg: EP x2~Première victoire du jour : XP x2~Primera victoria del día: XP x2~Primeira vitória do dia: XP x2~Pierwsza wygrana dnia: PD x2
@@ -6200,8 +6394,8 @@ class Game:
         self.clock = pygame.time.Clock()
         self.fonts, self.text_cache, self.rot_cache, self.sprites = {}, {}, {}, {}
         self.gear_page = 0
-        self.thumbs, self.cards = {}, {}
-        self.keyed, self.icons = {}, {}
+        self.thumbs, self.cards, self.bigs = {}, {}, {}
+        self.icons = {}
         self.cards, self.snapshot = {}, None
         self.pictures, self.pick = {}, "avatars"
         self.logo = make_logo(72).convert_alpha()
@@ -6244,6 +6438,7 @@ class Game:
         self.tab = 0
         self.sel = None
         self.shop_tab = 0
+        self.shop_scroll, self.shop_speed, self.shop_max, self.confirm, self.bought = 0.0, 0.0, 0, None, None
         self.loot = None
         self.form = None
         self.note = ""
@@ -6355,7 +6550,7 @@ class Game:
             both.blit(tur, (0, 0))
             both = both.subsurface(both.get_bounding_rect())
             zoom = min(width / both.get_width(), height / both.get_height())
-            art = self.thumbs[key] = pygame.transform.rotozoom(both, 0, zoom).convert_alpha()
+            art = self.thumbs[key] = smooth_zoom(both, zoom).convert_alpha()
         return art
 
     def base_sprite(self, cls, color, marks=0):
@@ -6364,31 +6559,16 @@ class Game:
             self.sprites[key] = make_sprites(ALL[cls], color, marks)
         return self.sprites[key]
 
-    def keyed_sprite(self, cls, color, marks):
-        """для боя: без полупрозрачности, такие картинки выводятся в разы быстрее"""
-        key = (cls, color, marks)
-        if key not in self.keyed:
-            parts = []
-            for part in self.base_sprite(cls, color, marks):
-                img = pygame.Surface(part.get_size()).convert()
-                img.fill(KEY)
-                img.blit(part, (0, 0))
-                img.set_colorkey(KEY)
-                parts.append(img)
-            self.keyed[key] = parts
-        return self.keyed[key]
-
     def sprite(self, cls, color, part, angle, marks=0):
         """повёрнутая картинка, обрезанная по краям танка, и её смещение от центра"""
         step = int(round(math.degrees(angle) / 5)) % 72
         key = (cls, color, part, step, marks)
         item = self.rot_cache.pop(key, None)
         if item is None:
-            turned = pygame.transform.rotate(self.keyed_sprite(cls, color, marks)[part], -step * 5)
-            turned.set_colorkey(KEY)
+            turned = pygame.transform.rotozoom(self.base_sprite(cls, color, marks)[part], -step * 5, 1)
             rect = turned.get_bounding_rect()
-            img = turned.subsurface(rect).copy()
-            img.set_colorkey(KEY, pygame.RLEACCEL)
+            img = turned.subsurface(rect).convert_alpha()
+            img.set_alpha(255, pygame.RLEACCEL)  # прозрачные и сплошные участки выводятся быстро
             item = img, rect.x - turned.get_width() // 2, rect.y - turned.get_height() // 2
             while len(self.rot_cache) >= 1800:  # выбрасываются только самые давние
                 del self.rot_cache[next(iter(self.rot_cache))]
@@ -6433,7 +6613,8 @@ class Game:
     def down(self, fid, pos):
         f = {"start": pos, "pos": pos, "role": None, "moved": False}
         self.fingers[fid] = f
-        if self.state == "tree":  # здесь нажатие засчитывается при отпускании, чтобы можно было листать
+        self.shop_speed = 0.0
+        if self.lists():  # здесь нажатие засчитывается при отпускании, чтобы можно было листать
             return
         self.clicked.append(pos)
         if self.state != "battle" or self.battle.result is not None:
@@ -6478,6 +6659,9 @@ class Game:
         if x >= W / 2 and not any(o["role"] == "aim" for o in self.fingers.values()):
             f["role"] = "aim"
 
+    def lists(self):
+        return self.state == "tree" or (self.state == "shop" and self.shop_tab == 2)
+
     def drag(self, fid, pos):
         f = self.fingers.get(fid)
         if not f:
@@ -6487,6 +6671,10 @@ class Game:
         if self.state == "tree" and f["moved"]:
             self.scroll -= pos[0] - f["pos"][0]
             self.scroll_y -= pos[1] - f["pos"][1]
+        if self.state == "shop" and self.shop_tab == 2 and f["moved"] and not self.loot:
+            self.scroll_shop(f["pos"][1] - pos[1])
+            self.shop_speed = f["pos"][1] - pos[1]
+            self.confirm = self.bought = None
         if f["role"] == "arty" and f["moved"]:  # прицел едет за пальцем
             b = self.battle
             if b.arty_map:
@@ -6503,7 +6691,7 @@ class Game:
         if f and f["role"] == "arty" and not f["moved"] and self.state == "battle" and self.battle.arty_map:
             b = self.battle  # короткое касание ставит прицел в эту точку
             b.set_aim(b.origin[0] + f["pos"][0] / SIGHT_ZOOM, b.origin[1] + f["pos"][1] / SIGHT_ZOOM)
-        if f and self.state == "tree" and not f["moved"]:
+        if f and self.lists() and not f["moved"]:
             self.clicked.append(f["pos"])
 
     def arty_touch(self, f, pos):
@@ -6583,6 +6771,8 @@ class Game:
                 self.drag("mouse", self.to_canvas(*e.pos))
             elif e.type == pygame.MOUSEBUTTONUP and e.button == 1 and not getattr(e, "touch", False):
                 self.up("mouse")
+            elif e.type == pygame.MOUSEWHEEL and self.state == "shop" and self.shop_tab == 2:
+                self.scroll_shop(-e.y * 70)
             elif e.type == pygame.TEXTINPUT and self.state == "form":
                 for ch in e.text:
                     self.type_char(ch)
@@ -6659,10 +6849,14 @@ class Game:
         return NATIONS[CLASSES[cls]["nation"]][1] if camo == 0 else camo_color(camo)
 
     def big_tank(self, cls, pos, zoom):
-        hull, tur = self.base_sprite(cls, self.my_color(cls), self.save["marks"].get(CLASSES[cls]["id"], 0))
-        big = hull.copy()
-        big.blit(tur, (0, 0))
-        big = pygame.transform.rotozoom(big, math.sin(self.anim * 0.6) * 25 - 15, zoom)
+        key = (cls, self.my_color(cls), self.save["marks"].get(CLASSES[cls]["id"], 0))
+        big = self.bigs.get(key)
+        if big is None:
+            hull, tur = make_sprites(ALL[cls], key[1], key[2], 3)
+            hull.blit(tur, (0, 0))
+            self.bigs.clear()  # крупная картинка нужна только одна
+            big = self.bigs[key] = hull.subsurface(hull.get_bounding_rect()).copy()
+        big = pygame.transform.rotozoom(big, math.sin(self.anim * 0.6) * 25 - 15, zoom / 3)
         self.canvas.blit(big, big.get_rect(center=pos))
 
     def menu(self):
@@ -6699,7 +6893,7 @@ class Game:
             self.go("pass")
         if self.button((40, 390, 176, 66), "Награды", 34, sub="%d из %d" % (len(save["awards"]), len(AWARDS))):
             self.go("awards")
-        if self.button((224, 390, 176, 66), "Магазин", 34, sub="танки"):
+        if self.button((224, 390, 176, 66), "Магазин", 34, sub="танки и товары"):
             self.go("shop")
         i = BY_ID[save["tank_id"]]
         spec = CLASSES[i]
@@ -6803,7 +6997,7 @@ class Game:
         hull, tur = self.base_sprite(i, color, marks)
         both = hull.copy()
         both.blit(tur, (0, 0))
-        icon = pygame.transform.rotozoom(both, 0, 46 / hull.get_width() * 1.75)
+        icon = smooth_zoom(both, 46 / hull.get_width() * 1.75)
         s.blit(icon, icon.get_rect(center=(r.centerx + 8, r.centery - 6)))
         self.text(s, ROMAN[c["tier"]], 22, (r.x + 6, r.y + 11), (255, 255, 255) if cat else (240, 214, 90), "midleft")
         self.text(s, c["short"], 18, (r.right - 6, r.y + 10), (255, 255, 255) if cat else (190, 200, 170),
@@ -6844,6 +7038,8 @@ class Game:
             self.text(self.canvas, "Серебро: %d" % self.save["silver"], 24, (W - 14, 16), (220, 225, 230), "midright")
             self.text(self.canvas, "Золото: %d" % self.save["gold"], 24, (W - 14, 36), (240, 210, 90), "midright")
             self.text(self.canvas, "Своб. опыт: %d" % self.save["free_xp"], 22, (W - 14, 56), (150, 220, 150),
+                      "midright")
+            self.text(self.canvas, "Жетоны: %d" % self.save["tokens"], 22, (W - 14, 74), (130, 215, 235),
                       "midright")
         if self.button((14, 12, 140, 48), "< Назад", 30):
             self.back()
@@ -6901,7 +7097,9 @@ class Game:
             pygame.draw.rect(s, (150, 116, 44) if on else (58, 72, 58), r, border_radius=9)
             pygame.draw.rect(s, (240, 214, 90) if on else (130, 140, 120), r, 2, border_radius=9)
             self.text(s, name, 23, (r.x + 10, r.y + 16), anchor="midleft", maxw=236)
-            self.text(s, str(price), 23, (r.right - 10, r.y + 16), (210, 225, 240), "midright")
+            have = save["stock"].get(key, 0)
+            self.text(s, "×%d" % have if have else str(price), 23, (r.right - 10, r.y + 16),
+                      (150, 220, 150) if have else (210, 225, 240), "midright")
             self.text(s, about, 17, (r.x + 10, r.y + 39), (222, 222, 205), "midleft",
                       maxw=214 if not cool else 292)
             if not cool:
@@ -7060,6 +7258,7 @@ class Game:
                 ("Броня лба, мм", front, True, "%d"), ("Броня борта, мм", side, True, "%d"),
                 ("Броня кормы, мм", rear, True, "%d"),
                 ("Пробитие, мм", gun_pen(spec), True, "%d"),
+                ("Скорость снаряда, м/с", int(shell_speed(spec) * 0.4), True, "%d"),
                 ("Скорость, км/ч", st["speed"] * 0.3, True, "%.1f"),
                 ("Поворот корпуса, °/с", st["turn"] * 57.3 * 0.3, True, "%.1f"),
                 ("Наведение орудия, °/с" if spec["kind"] in ("t", "a") else "Поворот башни, °/с", st["tturn"] * 57.3 * 0.3,
@@ -7258,43 +7457,168 @@ class Game:
         self.audio.play("win")
 
     # -- магазин и сундуки
-    def buy_goods(self, key, gold):
-        save = self.save
-        if save["gold"] < gold:
+    def goods_list(self, cat):
+        """товары раздела: (ключ, название, описание, цены [(валюта, сколько)], выдача, уже есть, картинка)"""
+        save, out = self.save, []
+
+        def add(key, title, note, prices, give, owned=False, art=None):
+            out.append((key, title, note, prices, give, owned, art))
+
+        def gold_or(gold, money="silver"):
+            return [("gold", gold), (money, in_silver(gold) if money == "silver" else in_tokens(gold))]
+
+        def plus(field, n):
+            return lambda: save.update({field: save.get(field, 0) + n})
+
+        if cat == "supply":
+            stock = save["stock"]
+            for key, gear in GEAR.items():
+                price = gear[2] * SUPPLY_PACK * 4 // 5
+                add("g" + key, "%s ×%d" % (gear[0], SUPPLY_PACK), "в запасе: %d" % stock.get(key, 0),
+                    [("silver", price), ("tokens", max(4, price // 200))],
+                    lambda key=key: stock.update({key: stock.get(key, 0) + SUPPLY_PACK}))
+        elif cat == "boost":
+            for field, title, packs in BOOSTERS:
+                for n, price in packs:
+                    add("%s%d" % (field, n), "%s ×%d" % (title, n), "боёв в запасе: %d" % save.get(field, 0),
+                        gold_or(price, "tokens"), plus(field, n))
+        elif cat == "chests":
+            for rank, title, note, packs in (
+                    (0, "Сундук", "серебро и шанс на танк", ((1, 100), (5, 450), (10, 850))),
+                    (1, "Большой сундук", "больше наград и золото", ((1, 400), (3, 1140), (5, 1800)))):
+                for n, price in packs:
+                    add("chest%d_%d" % (rank, n), "%s ×%d" % (title, n), note, gold_or(price, "tokens"),
+                        lambda rank=rank, n=n: open_many(save, rank, n))
+            for kind, title, note, price, money, owned in (
+                    ("silver", "Серебряный сундук", "от 15000 до 60000 серебра", 90, "tokens", False),
+                    ("xp", "Сундук опыта", "от 1500 до 6000 свободного опыта", 60, "silver", False),
+                    ("look", "Гардеробный сундук", "новая аватарка, фон или окраска", 25, "silver",
+                     not locked_looks(save)),
+                    ("supply", "Сундук припасов", "15 случайных предметов снаряжения", 30, "silver", False),
+                    ("tank", "Танковый сундук", "танк с шансом 35%, иначе 150000 серебра", 700, "tokens", False)):
+                add(kind, title, note, gold_or(price, money), lambda kind=kind: themed_chest(save, kind),
+                    owned=owned)
+        elif cat == "silver":
+            for n, price in SILVER_PACKS:
+                add("s%d" % n, "%d серебра" % n, "%d серебра за 1 золото" % (n // price), gold_or(price, "tokens"),
+                    plus("silver", n))
+        elif cat == "xp":
+            tid = save["tank_id"]
+            for n, price in TANK_PACKS:
+                add("t%d" % n, "+%d опыта танку" % n, "только на: %s" % CLASSES[BY_ID[tid]]["name"],
+                    gold_or(price), lambda n=n: save["tank_xp"].update({tid: save["tank_xp"].get(tid, 0) + n}))
+            for n, price in FREE_PACKS:
+                add("f%d" % n, "+%d свободного опыта" % n, "на любой танк", gold_or(price), plus("free_xp", n))
+        elif cat == "camo":
+            cls = BY_ID[save["tank_id"]]
+            for n in range(1, len(CAMOS)):
+                price = CAMOS[n][1]
+                add("c%d" % n, CAMOS[n][0], "для всех танков",
+                    [("silver", price), ("tokens", max(4, price // 100))],
+                    lambda n=n: save["camos"].__setitem__(n, True), owned=save["camos"][n],
+                    art=lambda n=n: self.thumb(cls, camo_color(n), 0, 72, 46))
+        else:
+            avatars = cat == "avatars"
+            names, free = (AVATARS, FREE_AVATARS) if avatars else (BACKDROPS, FREE_BGS)
+            for n, item in enumerate(names):
+                if n not in free:
+                    add("%s%d" % (cat, n), item[0], "аватарка профиля" if avatars else "фон профиля",
+                        gold_or(20 if avatars else 30), lambda n=n: save[cat].append(n),
+                        owned=has_look(save, cat, n),
+                        art=lambda n=n: self.picture(cat, n, 46 if avatars else 76))
+        return out
+
+    def buy_goods(self, item, money):
+        key, title, note, prices, give, owned, art = item
+        save, price = self.save, dict(prices)[money]
+        if owned or save[money] < price:
             return
-        save["gold"] -= gold
-        if key == "chest":
-            self.loot = open_chest(save, 0)
-        elif key == "big":
-            self.loot = open_chest(save, 1)
-        elif key == "silver":
-            save["silver"] += 20000
-        elif key == "free":
-            save["free_xp"] += 2000
-        elif key == "double":
-            save["double_xp"] = save.get("double_xp", 0) + 5
-        elif key == "pack":
-            save["silver"] += 100000
+        save[money] -= price
+        got = give()
+        if got:
+            self.loot = got
+        else:
+            self.bought = title
         store_save()
+        self.audio.play("fix")
+
+    def scroll_shop(self, dy):
+        self.shop_scroll = clamp(self.shop_scroll + dy, 0, self.shop_max)
 
     def goods(self):
-        for n, (key, title, note, gold) in enumerate(GOODS):
-            x, y = 40 + n % 2 * 450, 130 + n // 2 * 112
-            pygame.draw.rect(self.canvas, (48, 58, 46), (x, y, 430, 100), border_radius=12)
-            self.text(self.canvas, title, 28, (x + 14, y + 30), (240, 214, 90), anchor="midleft", maxw=265)
-            self.text(self.canvas, note, 21, (x + 14, y + 68), anchor="midleft", maxw=265)
-            if self.button((x + 290, y + 22, 128, 56), "%d зол." % gold, 27, enabled=self.save["gold"] >= gold):
-                self.buy_goods(key, gold)
-        if self.save.get("double_xp"):
-            self.text(self.canvas, "Двойной опыт: ещё %d боёв" % self.save["double_xp"], 23, (W / 2, 505),
-                      (150, 220, 150))
+        """все товары одним списком, который листается пальцем"""
+        s = self.canvas
+        if not self.fingers and abs(self.shop_speed) > 0.5:  # после броска список докатывается
+            self.scroll_shop(self.shop_speed)
+            self.shop_speed *= 0.92
+        self.clicked = [p for p in self.clicked if SHOP_AREA.collidepoint(p)]  # срезанное не нажимается
+        s.set_clip(SHOP_AREA)
+        y = SHOP_AREA.y + 4 - int(self.shop_scroll)
+        for cat, name in SHOP_CATS:
+            items = self.goods_list(cat)
+            if -36 < y - SHOP_AREA.y and y < H:
+                self.text(s, name, 32, (16, y + 17), (240, 214, 90), "midleft")
+                s.fill((110, 118, 90), (16, y + 33, W - 44, 2))
+            y += 40
+            for n, item in enumerate(items):
+                r = pygame.Rect(8 + n % 3 * 313, y + n // 3 * 118, 305, 112)
+                if r.bottom <= SHOP_AREA.y or r.y >= H:
+                    continue
+                self.goods_card(r, item)
+            y += (len(items) + 2) // 3 * 118 + 6
+        s.set_clip(None)
+        view = SHOP_AREA.h
+        total = y + int(self.shop_scroll) - SHOP_AREA.y
+        self.shop_max = max(0, total - view)
+        size = max(30, view * view // total)
+        top = SHOP_AREA.y + (view - size) * min(1.0, self.shop_scroll / max(1, self.shop_max))
+        s.fill((170, 176, 140), (W - 9, int(top), 6, size))
+        if self.bought:
+            r = pygame.Rect(180, H - 40, 600, 34)
+            pygame.draw.rect(s, (28, 60, 34), r, border_radius=10)
+            self.text(s, "Куплено: %s" % self.bought, 23, r.center, (150, 220, 150), maxw=580)
+
+    def goods_card(self, r, item):
+        s = self.canvas
+        key, title, note, prices, give, owned, art = item
+        pygame.draw.rect(s, (48, 58, 46), r, border_radius=10)
+        x = r.x + 10
+        if art:
+            img = art()
+            s.blit(img, img.get_rect(center=(r.x + 46, r.y + 49)))
+            x = r.x + 90
+        self.text(s, title, 23, (r.x + 10, r.y + 16), (240, 214, 90), "midleft", maxw=r.w - 20)
+        self.text(s, note, 18, (x, r.y + 42), (205, 210, 195), "midleft", maxw=r.right - x - 8)
+        if owned:
+            self.text(s, "есть", 26, (r.centerx if not art else r.centerx + 40, r.y + 86), (150, 220, 150))
+            return
+        for n, (money, price) in enumerate(prices):
+            b = pygame.Rect(r.x + 7 + n * 148, r.y + 66, 143, 40)
+            sure = self.confirm == (key, money)
+            able = self.save[money] >= price
+            pygame.draw.rect(s, (190, 146, 52) if sure else MONEY_COLORS[money] if able else (54, 56, 52), b,
+                             border_radius=9)
+            pygame.draw.rect(s, (200, 204, 180), b, 2, border_radius=9)
+            self.text(s, "Точно?" if sure else MONEY_NAMES[money] % price, 23, b.center,
+                      (255, 255, 255) if able else (140, 142, 134), maxw=b.w - 8)
+            if able and any(b.collidepoint(p) for p in self.clicked):
+                self.clicked = []
+                if sure:  # покупка только вторым нажатием, чтобы не потратить случайно
+                    self.confirm = None
+                    self.buy_goods(item, money)
+                else:
+                    self.confirm, self.bought = (key, money), None
 
     def shop(self):
         s = self.canvas
+        if self.loot:
+            self.show_loot()
+            return
         self.header("МАГАЗИН")
         for n, name in enumerate(("Премиум", "Коллекционные", "Товары")):
             if self.button((200 + n * 190, 68, 180, 44), name, 27, self.shop_tab == n):
                 self.shop_tab = n
+                self.shop_speed, self.confirm, self.bought = 0.0, None, None
         if self.shop_tab == 2:
             self.goods()
             return
@@ -8016,7 +8340,7 @@ class Game:
             if not cool:
                 continue
             left = b.gear_cool[key]
-            ready = left <= 0 and b.save["silver"] >= price
+            ready = left <= 0 and (b.save["silver"] >= price or b.save["stock"].get(key, 0) > 0)
             color = (220, 90, 40) if key in ("ext", "auto", "foam") and p.burning > 0 else \
                 (70, 150, 90) if b.gear_need_damage(key) else (112, 100, 140)
             self.round_button(GEAR_AT[slot], 40, color, ready, 1 - left / cool, label,
@@ -8068,7 +8392,7 @@ class Game:
                     both.blit(tur, (0, 0))
                     both = both.subsurface(both.get_bounding_rect())
                     zoom = min(96 / both.get_width(), (step - 10) / both.get_height())
-                    art = b.lineup_art[key] = pygame.transform.rotozoom(both, 0, zoom)
+                    art = b.lineup_art[key] = smooth_zoom(both, zoom)
                 mid = top + (step - 6) // 2
                 s.blit(art, art.get_rect(center=(left + 58, mid)))
                 tier = 0 if t.spec is BOSS else t.spec["tier"]
@@ -8099,7 +8423,8 @@ class Game:
             self.text(s, "%d" % value, 29, (430, y), anchor="midright")
             s.fill((60, 66, 58), (40, y + 13, 390, 1))
         right = [("Опыт танка: +%d     свободный: +%d" % (b.got_xp, b.got_free), (150, 220, 150)),
-                 ("Серебро: +%d     Золото: +%d" % (b.got_silver, b.got_gold), (220, 225, 230))]
+                 ("Серебро: +%d   Золото: +%d   Жетоны: +%d" % (b.got_silver, b.got_gold, b.got_tokens),
+                  (220, 225, 230))]
         if b.ap_spent:
             right.append(("Бронебойные снаряды: -%d серебра" % b.ap_spent, (240, 150, 120)))
         if b.gear_spent:
